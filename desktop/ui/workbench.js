@@ -34,16 +34,27 @@ import '/quota-presentation.js';
   let chatTurns = [], chatConversationId = '', chatConversations = [], chatGenerating = false, chatActiveId = '';
 
   function color(row) { return row.color || 'gray'; }
-  function titlePreference() {
-    try { return JSON.parse(localStorage.getItem('dshw-agents') || '{}')?.showChatTitles !== false; }
-    catch { return true; }
+  function agentPreferences() {
+    try { return JSON.parse(localStorage.getItem('dshw-agents') || '{}') || {}; }
+    catch { return {}; }
   }
-  let showChatTitles = titlePreference();
+  let preferences = agentPreferences(), latestTasks = null;
+  function applyTaskScope() {
+    const all = Array.isArray(latestTasks?.rows) ? latestTasks.rows : [];
+    const localOnly = preferences.showRemote === false;
+    rows = localOnly ? all.filter(row => row.source !== 'remote') : all;
+    counts = (localOnly ? latestTasks?.localCounts : latestTasks?.counts) || {};
+    if (!rows.some(row => row.id === selected)) selected = visibleRows()[0]?.id || '';
+  }
   window.addEventListener('storage', event => {
-    if (event.key === 'dshw-agents' || event.key === null) { showChatTitles = titlePreference(); render(); }
+    if (event.key !== 'dshw-agents' && event.key !== null) return;
+    preferences = agentPreferences();
+    applyTaskScope();
+    render();
+    if (!$('wb-palette').hidden) renderPalette();
   });
   function titleOf(row) {
-    return (showChatTitles && row.chatTitle) || row.projectName || row.modelLabel;
+    return (preferences.showChatTitles !== false && row.chatTitle) || row.projectName || row.modelLabel;
   }
   function taskStatusLabel(value) {
     return ({ draft: '草稿', queued: '排队', starting: '启动中', running: '进行中', stopping: '停止中',
@@ -256,18 +267,18 @@ import '/quota-presentation.js';
     for (const [key, name] of [['fiveHour', '5h'], ['sevenDay', '7d']]) {
       const quota = entry[key];
       if (!Number.isFinite(quota?.remainingPercent)) continue;
+      const share = window.WhaleQuotaPresentation.remainingPercent(quota.remainingPercent);
       const cell = el('span', 'wb-limit-window');
-      cell.title = name + ' · 剩余 ' + Math.round(quota.remainingPercent) + '% · 重置 ' + (quota.resetsAt || '未知');
+      cell.title = name + ' · 剩余 ' + share.value + ' · 重置 ' + (quota.resetsAt || '未知');
+      const bar = el('span', 'wb-limit-bar quota-text-' + share.level);
+      bar.style.setProperty('--value', Math.max(0, Math.min(100, quota.remainingPercent)) + '%');
       cell.append(
         el('small', '', name),
-        el('span', 'wb-limit-bar', ''),
-        el('b', '', Math.round(quota.remainingPercent) + '%'),
+        bar,
+        el('b', 'quota-text-' + share.level, share.value),
       );
-      const reset = key === 'sevenDay' && window.WhaleQuotaPresentation.resetCountdown(quota.resetsAt);
-      if (reset) cell.append(el('small', 'wb-limit-reset', reset));
-      const bar = cell.querySelector('.wb-limit-bar');
-      bar.style.setProperty('--value', Math.max(0, Math.min(100, quota.remainingPercent)) + '%');
-      if (quota.remainingPercent < 25) bar.classList.add('low');
+      const reset = key === 'sevenDay' && window.WhaleQuotaPresentation.weeklyReset(quota.resetsAt);
+      if (reset) cell.append(el('small', 'wb-limit-reset quota-text-' + reset.level, reset.text));
       row.append(cell);
     }
     return row;
@@ -713,14 +724,13 @@ import '/quota-presentation.js';
     if (document.hidden) { timer = setTimeout(refresh, POLL_MS); return; }
     try {
       const data = await request('/api/workbench/tasks');
-      rows = Array.isArray(data.rows) ? data.rows : [];
-      counts = data.counts || {};
+      latestTasks = data;
+      applyTaskScope();
       dsh = data.dsh || null;
       drafts = Array.isArray(data.drafts) ? data.drafts : [];
       runnerInfo = data.runner || null;
       limits = data.limits || null;
       showError('');
-      if (!rows.some(row => row.id === selected)) selected = visibleRows()[0]?.id || '';
       render();
     } catch (problem) {
       showError(problem.message || '工作台数据暂时读不到');

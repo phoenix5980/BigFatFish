@@ -1,15 +1,16 @@
 (function (host, factory) {
   'use strict';
-  const api = factory();
+  const api = factory(host);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else host.WhaleUsagePresentation = api;
-})(typeof globalThis === 'object' ? globalThis : this, function () {
+})(typeof globalThis === 'object' ? globalThis : this, function (host) {
   'use strict';
   // A subscription shows while any of its windows is valid; a window that has
   // reset says so instead of a share.
+  const shareOf = window => window?.remainingPercent == null || window.remainingPercent === '' ? NaN : Number(window.remainingPercent);
   function hasSubscription(value) {
     return !!(value && value.available !== false && [value.fiveHour, value.sevenDay].some(window =>
-      window && !window.reset && Number.isFinite(Number(window.remainingPercent))));
+      window && !window.reset && Number.isFinite(shareOf(window))));
   }
   const WINDOWS = [['5小时', 'fiveHour', false], ['7天', 'sevenDay', true]];
   function quotaResetTime(window, includeDate = false) {
@@ -24,10 +25,9 @@
     return WINDOWS.filter(([, key]) => value?.[key]).map(([name, key]) => {
       const window = value[key];
       if (window.reset) return { name, value: '已重置', level: 'ok' };
-      const percent = Number(window.remainingPercent);
+      const percent = shareOf(window);
       if (!Number.isFinite(percent)) return { name: name + '剩余', value: '--', level: 'ok' };
-      const share = Math.max(0, Math.min(100, Math.round(percent)));
-      return { name: name + '剩余', value: share + '%', level: share < 20 ? 'low' : share < 50 ? 'warn' : 'ok' };
+      return { name: name + '剩余', ...host.WhaleQuotaPresentation.remainingPercent(percent) };
     });
   }
   // When each window still counting resets.

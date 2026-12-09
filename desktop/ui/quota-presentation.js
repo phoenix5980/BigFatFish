@@ -14,15 +14,24 @@
   const level = percent => percent < 20 ? 'low' : percent < 50 ? 'warn' : 'ok';
   const pad = value => String(value).padStart(2, '0');
 
-  function resetCountdown(resetsAt, now = Date.now()) {
+  function remainingPercent(percent) {
+    const rounded = Math.round(clamp(percent)), tone = level(percent);
+    // A 19.9% balance should not look like it has already reached 20%.
+    const value = (tone === level(rounded) ? '' : '<') + rounded + '%';
+    return { value, level: tone };
+  }
+
+  function weeklyReset(resetsAt, now = Date.now()) {
     const end = typeof resetsAt === 'number' ? resetsAt : Date.parse(resetsAt);
     const left = end - now;
-    if (!Number.isFinite(left) || left <= 0) return '';
+    if (!Number.isFinite(left) || left <= 0) return null;
     const minutes = Math.floor(left / 60000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
-    if (days) return `${days}d${hours % 24}h${minutes % 60}m`;
-    if (hours) return `${hours}h${minutes % 60}m`;
-    return minutes ? `${minutes}m` : '<1m';
+    let text = minutes ? minutes % 60 + 'm' : '<1m';
+    if (hours) text = hours % 24 + 'h' + text;
+    if (days) text = days + 'd' + text;
+    return { text, level: left <= DAY ? 'low' : left <= 2 * DAY ? 'warn' : 'ok' };
   }
+  const resetCountdown = (resetsAt, now) => weeklyReset(resetsAt, now)?.text || '';
 
   // A moment as the pet says it: a time today, tomorrow, a weekday within the
   // week, else a date.
@@ -69,7 +78,7 @@
     if (!account) return [];
     const money = (amount, currency) => formatMoney ? formatMoney(amount, currency) : undefined;
     const windows = account.windows.filter(window => !window.reset && finite(window.remainingPercent));
-    if (account.type === 'subscription') return windows.map(window => meter(window.label, window.remainingPercent, Math.round(window.remainingPercent) + '%'));
+    if (account.type === 'subscription') return windows.map(window => meter(window.label, window.remainingPercent, remainingPercent(window.remainingPercent).value));
     if (windows.length) return [meter(windows[0].label, windows[0].remainingPercent, money(windows[0].remaining, windows[0].currency))];
     const balance = account.balance;
     return balance && !balance.unlimited && finite(balance.amount) && balance.full > 0 ? [meter('余额', balance.amount / balance.full * 100, money(balance.amount, balance.currency))] : [];
@@ -80,12 +89,12 @@
     for (const window of account.windows) {
       if (window.reset) { result.push({ label: window.label, percent: null, level: 'ok', value: '已重置', note: '' }); continue; }
       const percent = clamp(window.remainingPercent);
-      const value = finite(window.limit) ? '剩 ' + formatMoney(window.remaining, window.currency) + ' / ' + formatMoney(window.limit, window.currency) : Math.round(percent) + '%';
+      const value = finite(window.limit) ? '剩 ' + formatMoney(window.remaining, window.currency) + ' / ' + formatMoney(window.limit, window.currency) : remainingPercent(percent).value;
       const time = window.resetsAt && moment(window.resetsAt, now);
-      const countdown = account.type === 'subscription' && window.id === '7d' && resetCountdown(window.resetsAt, now);
-      const reset = countdown ? countdown + '（' + time + '）' : time && time + ' 重置';
+      const countdown = account.type === 'subscription' && window.id === '7d' && weeklyReset(window.resetsAt, now);
+      const reset = countdown ? countdown.text + '（' + time + '）' : time && time + ' 重置';
       const notes = [reset, window.safe ? '安全额度 ' + formatMoney(window.safe, window.currency) : ''];
-      result.push({ label: window.label, percent, level: level(percent), value, note: notes.filter(Boolean).join(' · ') });
+      result.push({ label: window.label, percent, level: level(percent), value, note: notes.filter(Boolean).join(' · '), ...(countdown && { countdown }) });
     }
     const balance = account.balance;
     if (balance && balance.unlimited) result.push({ label: '余额', percent: null, level: 'ok', value: '不限额', note: '' });
@@ -152,5 +161,5 @@
       todayUsage: account.spend && finite(account.spend.today) ? account.spend.today : null, unlimited: !!(balance && balance.unlimited),
       quota: window ? { used: window.used, limit: window.limit } : null, balanceFull: balance && balance.full || null };
   }
-  return Object.freeze({ moment, resetCountdown, current, title, label, meters, rows, paceText, status, overview, bubbleState });
+  return Object.freeze({ moment, remainingPercent, weeklyReset, resetCountdown, current, title, label, meters, rows, paceText, status, overview, bubbleState });
 });

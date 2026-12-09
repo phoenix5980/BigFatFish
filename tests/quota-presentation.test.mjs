@@ -66,10 +66,28 @@ test('weekly resets count actual time remaining across midnight, short windows a
   assert.deepEqual(plain(presentation.rows(undated, { now: start, formatMoney: money })), [{ label: '7d', percent: 100, level: 'ok', value: '100%', note: '' }]);
 });
 
+test('remaining percentage and time to the weekly reset have independent warning boundaries', () => {
+  for (const [value, text, level] of [[0, '0%', 'low'], [19.9, '<20%', 'low'], [20, '20%', 'warn'],
+    [49, '49%', 'warn'], [49.6, '<50%', 'warn'], [50, '50%', 'ok'], [100, '100%', 'ok']]) {
+    assert.deepEqual(plain(presentation.remainingPercent(value)), { value: text, level });
+  }
+  const day = 86400000;
+  for (const [left, level] of [[1, 'low'], [day, 'low'], [day + 1, 'warn'], [2 * day, 'warn'], [2 * day + 1, 'ok']]) {
+    assert.equal(presentation.weeklyReset(now + left, now).level, level);
+  }
+  for (const value of [undefined, null, 'invalid', now, now - 1]) assert.equal(presentation.weeklyReset(value, now), null);
+  const [week, five] = presentation.rows({ ...codex, windows: ['7d', '5h'].map(id => ({
+    id, label: id, remainingPercent: 70, resetsAt: now + day,
+  })) }, { now, formatMoney: money });
+  assert.equal(week.level, 'ok');
+  assert.deepEqual(plain(week.countdown), { text: '1d0h0m', level: 'low' });
+  assert.equal(five.countdown, undefined);
+});
+
 test('the overview lists what is left, when it resets and how long it lasts at this rate', () => {
   const options = { formatMoney: money, now };
   assert.deepEqual(plain(presentation.rows(codex, options)), [{ label: '5h', percent: null, level: 'ok', value: '已重置', note: '' },
-    { label: '7d', percent: 40, level: 'warn', value: '40%', note: '4d7h30m（周五 10:00）' }]);
+    { label: '7d', percent: 40, level: 'warn', value: '40%', note: '4d7h30m（周五 10:00）', countdown: { text: '4d7h30m', level: 'ok' } }]);
   assert.equal(presentation.paceText(codex, options), '按这个速度，7d 额度约 周四 9:21 用完');
   assert.equal(presentation.paceText({ ...codex, windows: [{ ...codex.windows[1], pace: { projectedPercent: 80, exhaustAt: null } }] }, options), '按这个速度，重置前够用');
   assert.equal(presentation.paceText({ ...codex, windows: [{ ...codex.windows[1], pace: null }] }, options), '', 'too early in the window to tell');

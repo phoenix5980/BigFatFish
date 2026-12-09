@@ -156,6 +156,21 @@ test('workbench service summarizes rows and exposes one task', t => {
   assert.equal(service.task('dsh:missing').ok, false);
 });
 
+test('the workbench counts the visible machines and handles rows without a source', t => {
+  const rows = [
+    { tool: 'codex', state: 'done' },
+    { tool: 'claude', source: 'local', state: 'running' },
+    { tool: 'claude', source: 'remote', state: 'waiting' },
+  ];
+  const service = new WorkbenchService({ dataDir: temp(t), agents: { rows: () => rows } });
+  const snapshot = service.snapshot();
+  assert.equal(snapshot.rows.length, 3);
+  assert.deepEqual([snapshot.counts.total, snapshot.counts.byTool.claude, snapshot.counts.waiting], [3, 2, 1]);
+  assert.deepEqual([snapshot.localCounts.total, snapshot.localCounts.byTool.claude, snapshot.localCounts.waiting], [2, 1, 0]);
+  assert.equal(snapshot.localCounts.done, 1);
+  assert.equal(snapshot.localCounts.running, 1);
+});
+
 test('dispatcher serves the workbench task list and settings', async t => {
   const home = makeDshHome(t), dataDir = temp(t);
   const dispatcher = createDispatcher({ dataDir, dshHome: home, monitor: false, autoRefresh: false, agentOptions: { now: () => NOW, dshPollMs: 0 } });

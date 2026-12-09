@@ -9,7 +9,7 @@ function summarize(rows) {
   for (const row of rows) {
     if (row.tool && Object.hasOwn(counts.byTool, row.tool)) counts.byTool[row.tool] += 1;
     if (row.state === 'running') counts.running += 1;
-    else if (row.state === 'question' || row.state === 'permission') counts.waiting += 1;
+    else if (['question', 'permission', 'waiting'].includes(row.state)) counts.waiting += 1;
     else if (row.state === 'stuck') counts.stuck += 1;
     else if (row.state === 'done') counts.done += 1;
     else if (row.state === 'failed' || row.state === 'aborted') counts.failed += 1;
@@ -38,6 +38,7 @@ export class WorkbenchService {
       generatedAt: new Date(this.now()).toISOString(),
       rows,
       counts: summarize(rows),
+      localCounts: summarize(rows.filter(row => row.source !== 'remote')),
       dsh: typeof this.agents.dshStatus === 'function' ? this.agents.dshStatus() : null,
       settings: this.settings.public(),
       memory: this.memory.stats(),

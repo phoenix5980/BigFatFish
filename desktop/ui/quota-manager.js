@@ -1,3 +1,5 @@
+import { quotaNoteParts } from './quota-view.js';
+
 // 额度管理: every account the pet knows, where its key is kept and how its
 // quota is read (账户); what each spent and on what (记录); and when the pet
 // says so (提醒). Each change saves at once; the pet picks it up without a reload.
@@ -18,6 +20,7 @@ export function createQuotaManager({ dialog, request, money, presentation, toast
     const node = document.createElement(tag);
     if (className) node.className = className;
     if (typeof text === 'function') money.bind(node, text);
+    else if (text instanceof DocumentFragment) node.append(text);
     else if (text !== undefined) node.textContent = text;
     return node;
   };
@@ -68,16 +71,29 @@ export function createQuotaManager({ dialog, request, money, presentation, toast
 
   function quotaLines(view, { today = true, empty } = {}) {
     if (!view) return empty ? [line(empty)] : [];
-    const texts = () => {
+    const live = view.type === 'subscription';
+    const container = element(live ? 'p' : 'div', live ? 'quota-line quota-window-lines' : '');
+    const lineNode = text => element(live ? 'span' : 'p', live ? '' : 'quota-line', text);
+    money.bind(container, () => live ? quotaOf(view.id) || view : view, current => {
       const options = { formatMoney: format, now: Date.now(), today };
-      const current = view.type === 'subscription' ? quotaOf(view.id) || view : view;
-      if (empty !== undefined && !current.available) return empty ? [empty] : [];
-      const lines = presentation.rows(current, options).map(row => row.label + ' ' + (/%$/.test(row.value) ? '剩余 ' : '') + row.value + (row.note ? ' · ' + row.note : ''));
-      const pace = presentation.paceText(current, options), status = presentation.status(current);
-      return [...lines, ...(pace ? [pace] : []), ...(status ? [status] : [])];
-    };
-    if (view.type === 'subscription') return [element('p', 'quota-line quota-window-lines', () => texts().join('\n'))];
-    return texts().map((_, index) => line(() => texts()[index]));
+      container.replaceChildren();
+      if (empty !== undefined && !current.available) { container.textContent = empty; return; }
+      const lines = presentation.rows(current, options).map(row => {
+        const node = lineNode(row.label + ' ');
+        if (row.value.endsWith('%')) node.append('剩余 ', element('span', 'quota-text-' + row.level, row.value));
+        else node.append(row.value);
+        if (row.note) node.append(' · ', ...quotaNoteParts(row));
+        return node;
+      });
+      for (const text of [presentation.paceText(current, options), presentation.status(current)]) {
+        if (text) lines.push(lineNode(text));
+      }
+      lines.forEach((node, index) => {
+        if (live && index) container.append('\n');
+        container.append(node);
+      });
+    });
+    return [container];
   }
   function line(text, warn) { return element('p', 'quota-line' + (warn ? ' warn' : ''), text); }
   function quotaOf(id) { return quotas?.accounts.find(account => account.id === id) || null; }
@@ -313,8 +329,14 @@ export function createQuotaManager({ dialog, request, money, presentation, toast
     const details = element('details', 'quota-events');
     details.append(element('summary', '', '最近几轮（' + turns.length + '）'));
     for (const turn of turns) {
-      const left = [['5h', turn.fiveHour], ['7d', turn.sevenDay]].filter(([, value]) => Number.isFinite(value)).map(([label, value]) => label + ' 剩 ' + Math.round(value) + '%').join(' · ');
-      details.append(eventRow(stamp(turn.at), 'Codex', turn.model + (OUTCOMES[turn.outcome] ? ' · ' + OUTCOMES[turn.outcome] : ''), left || '--', turn.tokens));
+      const left = document.createDocumentFragment();
+      for (const [label, value] of [['5h', turn.fiveHour], ['7d', turn.sevenDay]]) {
+        if (!Number.isFinite(value)) continue;
+        const share = presentation.remainingPercent(value);
+        if (left.hasChildNodes()) left.append(' · ');
+        left.append(label + ' 剩 ', element('span', 'quota-text-' + share.level, share.value));
+      }
+      details.append(eventRow(stamp(turn.at), 'Codex', turn.model + (OUTCOMES[turn.outcome] ? ' · ' + OUTCOMES[turn.outcome] : ''), left.hasChildNodes() ? left : '--', turn.tokens));
     }
     return details;
   }

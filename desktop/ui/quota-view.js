@@ -1,3 +1,12 @@
+// Keep the absolute reset time and other notes in the usual caption color.
+export function quotaNoteParts(row) {
+  if (!row.countdown) return [row.note];
+  const mark = document.createElement('span');
+  mark.className = 'quota-text-' + row.countdown.level;
+  mark.textContent = row.countdown.text;
+  return [mark, row.note.slice(row.countdown.text.length)];
+}
+
 // The quota under the pet: the current account's name and bars, and behind
 // its ▾ an overview of every account. It shows what the quota book says;
 // choosing an account goes back to the book.
@@ -85,7 +94,9 @@ export function createQuotaView({ root, pet, presentation, money, rendering, geo
       track.append(fill);
       row.append(track);
     }
-    row.append(element('span', 'quota-row-value', item.value), element('span', 'quota-row-note', item.note));
+    const note = element('span', 'quota-row-note');
+    note.append(...quotaNoteParts(item));
+    row.append(element('span', 'quota-row-value', item.value), note);
     return row;
   }
   function renderPanel() {

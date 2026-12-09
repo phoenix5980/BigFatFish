@@ -162,6 +162,8 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
   assert.ok(window.isVisible(), 'free desktop should be visible without a Codex window');
   if (phase === 'restart') {
     assert.equal(await js('window.WhaleAgents.showChatTitles()'), false, 'chat title preference must survive a process restart');
+    await until("document.querySelector('.agents-remote-toggle')?.getAttribute('aria-checked') === 'false' && document.querySelectorAll('.agents-column').length === 1", 'the local-only task panel did not survive a process restart');
+    passed.push('the Remote switch keeps the single local column after restarting');
     // The first run ends with the pet dragged to the top of the screen.
     await until("Math.abs(document.querySelector('.dshwv-img').getBoundingClientRect().top) < 1 && document.querySelector('.dshwv-root').classList.contains('dshwv-beside')", 'the pet left at the top did not come back there');
     passed.push('a pet left at the top of the screen comes back there after a restart');
@@ -260,7 +262,42 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
       assert.ok(detail.startsWith(row.chatTitle) && detail.includes('Windows · Fixture-PC') && detail.includes('上次同步'), 'wrong remote detail: ' + detail.slice(0, 120));
       assert.equal(detail.includes('上一次回答'), false);
     }
-    window.constructor.getAllWindows().find(win => win.webContents.getURL().endsWith('/workbench.html'))?.hide();
+    const bench = window.constructor.getAllWindows().find(win => win.webContents.getURL().endsWith('/workbench.html'));
+    const toggle = "document.querySelector('.agents-remote-toggle')";
+    const width = "document.querySelector('.agents-mini').getBoundingClientRect().width";
+    const fullWidth = await js(width);
+    const footerText = await js("document.querySelector('.agents-foot').textContent");
+    assert.equal(await js(toggle + ".getAttribute('aria-checked')"), 'true');
+    await js(toggle + '.click()');
+    assert.equal(await js(toggle + ".getAttribute('aria-checked')"), 'false');
+    assert.deepEqual(await js("[...document.querySelectorAll('.agents-column')].map(c => c.getAttribute('aria-label'))"), ['本机']);
+    assert.equal(await js("document.querySelectorAll('.agents-row').length"), 3);
+    assert.equal(await js("document.querySelectorAll('.agents-remote-row').length"), 0);
+    assert.equal(await js("document.querySelector('.agents-foot').textContent"), footerText);
+    assert.ok(await js(width) < fullWidth);
+    await js("document.querySelector('.agents-head [aria-label=收起]').click()");
+    assert.deepEqual(await js("[...document.querySelectorAll('.agents-pill-n')].map(n => n.textContent)"), ['2', '1']);
+    await js("document.querySelector('.agents-pill').click()");
+    async function assertWorkbenchScope(count, remoteCount) {
+      for (let i = 0; i < 50; i++) {
+        const state = await bench.webContents.executeJavaScript(`({
+          count: document.querySelectorAll('#wb-list .wb-row').length,
+          remoteCount: document.querySelectorAll('#wb-list [data-id^="remote:"]').length,
+          summary: document.getElementById('wb-pet-status').textContent
+        })`);
+        if (state.count === count && state.remoteCount === remoteCount && state.summary.includes('监控 ' + count + ' 个任务')) return;
+        await delay(100);
+      }
+      assert.fail('workbench did not show ' + count + ' tasks including ' + remoteCount + ' remote');
+    }
+    await assertWorkbenchScope(3, 0);
+    assert.equal(await bench.webContents.executeJavaScript("document.getElementById('wb-detail').textContent.includes('Fixture-PC')"), false);
+    await js(toggle + '.click()');
+    assert.equal(await js("document.querySelectorAll('.agents-remote-row').length"), 2);
+    assert.equal(await js(width), fullWidth);
+    await assertWorkbenchScope(5, 2);
+    passed.push('the Remote switch hides and restores paired sessions, their column, folded counts and workbench rows while keeping quotas');
+    bench.hide();
     window.focus();
     disable(dataDir); await dispatcher.agents.remote.tick();
     await until("!document.querySelector('.agents-row[data-id^=\"remote:\"]')", 'disabled peer was still visible');
@@ -300,13 +337,15 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     await js(`(() => { const row = document.querySelector('.agents-row[data-id="codex:fixture-swipe"]');
       for (let i = 0; i < 6; i++) row.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX: 30, deltaY: 2 })); })()`);
     await until(`!${agentRows}.includes('fixture-swipe')`, 'a two-finger swipe did not remove the row');
-    const point = await js("(() => { const r = document.querySelector('.agents-row').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()");
-    setTestCursor(point);
-    // The transparent window enables native mouse input asynchronously when the cursor enters it.
-    for (let i = 0; !renderInfo().inputEnabled && i < 50; i++) await delay(20);
+    const point = await js("(() => { const r = document.querySelector('.agents-row[data-id=\"claude:fixture-ask\"]').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()");
+    // Exercise the native hit-test, then deliver the movement at that pixel
+    // inside the fixture without depending on the user's physical mouse.
+    for (let i = 0; i < 40 && !renderInfo().inputEnabled; i++) { setTestCursor(point); await delay(25); }
     assert.ok(renderInfo().inputEnabled, 'task row should accept pointer input');
-    window.webContents.sendInputEvent({ type: 'mouseMove', x: point.x - 3, y: point.y });
-    window.webContents.sendInputEvent({ type: 'mouseMove', ...point });
+    setTestCursor(point);
+    await js(`(() => { const target = document.elementFromPoint(${point.x}, ${point.y});
+      for (const x of [${point.x - 1}, ${point.x}]) target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: ${point.y} }));
+    })()`);
     await until("!document.querySelector('.agents-detail').hidden && document.querySelector('.agents-detail h4').textContent === 'whale-widget'", 'resting on a row did not show its card');
     assert.equal(await js("document.querySelectorAll('.agents-detail button').length"), 1, 'the card only goes to the session; removing is a swipe');
     assert.equal(await js("(() => { const card = document.querySelector('.agents-detail').getBoundingClientRect(), box = document.querySelector('.agents-mini').getBoundingClientRect(); return card.right <= box.left && card.left >= 0; })()"), true, 'the card sits beside the panel, on the screen');
@@ -595,8 +634,25 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
       sevenDay: { usedPercent: 60, windowMinutes: 10080, resetsAt: now + 86400000 } };
     dispatcher.whale.updateSubscriptionRateLimits({ ...rateLimits, fiveHour: null,
       sevenDay: { ...rateLimits.sevenDay, resetsAt: now + 3 * 86400000 + 6.5 * 3600000 + 30000 } });
+    await js("document.querySelector('.agents-pill')?.click()");
     await js('window.WhaleAgents.refresh()');
     await until("[...document.querySelectorAll('.agents-quota')].some(el => el.textContent === 'Codex 7d 40% 3d6h30m' && el.scrollWidth <= el.clientWidth)", 'a weekly-only Codex plan should show its percentage and compact countdown inside the task footer');
+    const footerQuota = ".agents-quota:has(.agents-tool.codex)";
+    assert.ok(await js(`!!document.querySelector('${footerQuota} b.quota-text-warn') && !!document.querySelector('${footerQuota} .agents-quota-reset.quota-text-ok')`));
+    dispatcher.whale.updateSubscriptionRateLimits({ ...rateLimits, fiveHour: null,
+      sevenDay: { ...rateLimits.sevenDay, usedPercent: 81, resetsAt: now + 36 * 3600000 } });
+    await js('window.WhaleAgents.refresh()');
+    await until(`document.querySelector('${footerQuota} b.quota-text-low')?.textContent === '19%' && !!document.querySelector('${footerQuota} .agents-quota-reset.quota-text-warn')`, 'the low share and upcoming reset need independent colors');
+    assert.equal(await js(`(() => {
+      const row = document.querySelector('${footerQuota}'), probe = document.createElement('span');
+      row.append(probe);
+      const matches = (selector, variable) => {
+        probe.style.color = 'var(' + variable + ')';
+        return getComputedStyle(row.querySelector(selector)).color === getComputedStyle(probe).color;
+      };
+      const result = matches('b', '--low-text') && matches('.agents-quota-reset', '--warn-text');
+      probe.remove(); return result;
+    })()`), true, 'the rendered text uses the theme red and orange');
     dispatcher.whale.updateSubscriptionRateLimits(rateLimits);
     dispatcher.whale.updateSubscriptionRateLimitContext({ observedAt: now, usesSubscription: true });
     // A Codex turn on the subscription makes it the account in use.
@@ -628,6 +684,7 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     await until("document.querySelector('.dshwv-root').title.includes('Claude 订阅 · 等 Claude 下次回复后更新')", 'missing Claude quota should be unknown');
     await click('.dshwv-meter-head');
     await until("!document.querySelector('.quota-overview').hidden && !!document.querySelector('.quota-account[data-account-id=codex] .quota-select')", 'the meter did not open the quota overview');
+    assert.ok(await js("!!document.querySelector('.quota-account[data-account-id=codex] .quota-row-warn .quota-row-note .quota-text-low')"), 'the overview keeps the weekly countdown red beside an orange remaining percentage');
     assert.deepEqual(await js("[...document.querySelectorAll('.quota-account')].map(card => card.dataset.accountId).slice(0, 2)"), ['codex', 'claude']);
     await capture('quota-overview');
     await click('.quota-account[data-account-id=codex] .quota-select');
@@ -789,6 +846,8 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
       await js("document.querySelector('[data-quota-close]').click()");
     }
     passed.push('the menu switches between the three themes and every surface takes the chosen colors');
+    await js("document.querySelector('.agents-pill')?.click()");
+    await js("document.querySelector('.agents-remote-toggle').click()");
     // Last, as the restart phase finds the pet where this leaves it: dragged past the top of the
     // screen, the pet's picture stops at the top and its bubble sits beside its head. The pet's
     // own pointer handlers drag it, as a mouse held on its picture does.

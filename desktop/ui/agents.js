@@ -8,6 +8,7 @@
 (() => {
   'use strict';
   const KEY = 'dshw-agents', POLL_MS = 2000, CARD_WIDTH = 268, CARD_DELAY = 300, SWIPE_PX = 90;
+  const SUBSCRIPTIONS = ['claude', 'codex', 'antigravity'];
   const STATE_TEXT = { running: '处理中', done: '完成', question: '提问', permission: '要权限', stuck: '卡住', failed: '出错', aborted: '中断', idle: '空闲', connected: '已连接', waiting: '待处理' };
   const TOOL_NAME = { claude: 'Claude Code', codex: 'Codex CLI', dsh: 'DSH', antigravity: 'Antigravity' };
   const SVG = 'http://www.w3.org/2000/svg';
@@ -16,8 +17,9 @@
 
   // A pinned panel keeps its distance from one side of the screen, so folding
   // or growing leaves that edge where it is.
-  let settings = { on: true, mode: 'pin', folded: false, side: 'right', edge: 16, y: 44, showChatTitles: true };
+  let settings = { on: true, mode: 'pin', folded: false, side: 'right', edge: 16, y: 44, showChatTitles: true, showRemote: true };
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+  settings.showRemote = settings.showRemote !== false;
   let data = null, timer = null, hoverId = '', hideTimer = null, cardTimer = null, followTimer = null, panel = null, card = null, busy = false;
   // A rebuild under a press would swallow the click, and one under a drag or a swipe would end it.
   let pressed = false, dragging = false, swiping = false, deferred = false, shownKey = '';
@@ -111,7 +113,8 @@
       idle: '空闲，上次有动静是 ' + held + '前',
     }[row.state] || '';
   }
-  const remaining = window => Number.isFinite(window?.remainingPercent) ? Math.round(window.remainingPercent) : null;
+  const remaining = limit => Number.isFinite(limit?.remainingPercent) ? window.WhaleQuotaPresentation.remainingPercent(limit.remainingPercent) : null;
+  const quotaNumber = (tag, share) => element(tag, 'quota-text-' + share.level, share.value);
   // When the conversation's tokens are not known yet, the tool's own 5h quota stands in.
   function tokenCell(row) {
     const cell = element('span', 'agents-tok');
@@ -123,8 +126,7 @@
     }
     const limits = data?.limits?.[row.tool], five = remaining(limits?.fiveHour), week = remaining(limits?.sevenDay);
     cell.classList.add('quota');
-    if (five !== null) cell.textContent = '5h ' + five + '%';
-    else if (week !== null) cell.textContent = '7d ' + week + '%';
+    if (five || week) cell.append(five ? '5h ' : '7d ', quotaNumber('span', five || week));
     return cell;
   }
 
@@ -143,19 +145,21 @@
   window.addEventListener('pointercancel', () => { pressed = false; });
   // What the panel shows, to rebuild it only when that changes: the times are
   // shown to the minute.
-  const showing = rows => JSON.stringify([settings, Math.floor(Date.now() / 60000), data?.limits, data?.claude,
+  const showing = (rows, now) => JSON.stringify([settings, Math.floor(now / 60000), data?.limits, data?.claude,
+    SUBSCRIPTIONS.map(tool => window.WhaleQuotaPresentation.weeklyReset(data?.limits?.[tool]?.sevenDay?.resetsAt, now)),
     data?.remote?.state, data?.remote?.issue, data?.remote?.machineName,
     rows.map(row => [row.id, row.state, row.lastState, row.since, row.tokens, row.contextPercent, row.chatTitle, row.projectName, row.modelLabel, row.machineLabel, row.app])]);
   function render({ force = false } = {}) {
     if (!settings.on) { panel?.remove(); card?.remove(); panel = card = null; shownKey = ''; return; }
     if (pressed || dragging || swiping) { deferred = true; return; }
     deferred = false;
-    const now = Date.now(), rows = (data?.rows || []).filter(row => !gone.has(row.id)), key = showing(rows);
+    const now = Date.now(), rows = (data?.rows || []).filter(row => !gone.has(row.id) && (settings.showRemote || row.source !== 'remote')), key = showing(rows, now);
     if (panel && !force && key === shownKey) return;
     shownKey = key;
     build();
     panel.classList.toggle('agents-folded', !!settings.folded);
     panel.classList.toggle('agents-follow', settings.mode === 'follow');
+    panel.classList.toggle('agents-local-only', !settings.showRemote);
     const offsets = Array.from(panel.querySelectorAll('.agents-rows'), list => list.scrollTop);
     panel.replaceChildren(...(settings.folded ? folded(rows) : unfolded(rows, now)));
     panel.querySelectorAll('.agents-rows').forEach((list, index) => { list.scrollTop = offsets[index] || 0; });
@@ -177,6 +181,19 @@
       counts.append(item);
     }
     if (!rows.some(row => row.color !== 'gray')) counts.append(element('em', '', rows.some(row => row.state === 'unconfirmed') ? '待同步' : '空闲'));
+    const toggle = element('button', 'agents-btn agents-remote-toggle', 'Remote');
+    toggle.type = 'button';
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('aria-label', '显示 Remote 会话');
+    toggle.setAttribute('aria-checked', String(settings.showRemote));
+    toggle.title = settings.showRemote ? '隐藏 Remote 会话' : '显示 Remote 会话';
+    toggle.append(element('i'));
+    toggle.addEventListener('click', () => {
+      const focused = document.activeElement === toggle;
+      settings.showRemote = !settings.showRemote;
+      save(); render();
+      if (focused) panel.querySelector('.agents-remote-toggle')?.focus({ preventScroll: true });
+    });
     const pin = element('button', 'agents-btn' + (settings.mode === 'pin' ? ' on' : ''));
     Object.assign(pin, { type: 'button', title: settings.mode === 'pin' ? '钉在屏幕上；点一下改为跟着大肥鱼' : '跟着大肥鱼；点一下钉在屏幕上' });
     pin.setAttribute('aria-label', '钉住位置');
@@ -193,7 +210,7 @@
     openWorkbench.setAttribute('aria-label', '打开工作台');
     openWorkbench.append(icon('workbench'));
     openWorkbench.addEventListener('click', () => { window.whaleDesktop?.command?.('workbench'); });
-    head.append(openWorkbench, pin, fold);
+    head.append(toggle, openWorkbench, pin, fold);
     head.addEventListener('pointerdown', startDrag);
     const peer = data?.remote;
     const columns = element('div', 'agents-columns');
@@ -207,9 +224,9 @@
       return group;
     }
     column('本机', rows.filter(row => row.source !== 'remote'), '暂无本机会话');
-    const remote = column('Remote', rows.filter(row => row.source === 'remote'), '暂无远程会话');
+    const remote = settings.showRemote && column('Remote', rows.filter(row => row.source === 'remote'), '暂无远程会话');
     const parts = [head, columns];
-    if (peer && !['disabled', 'online'].includes(peer.state)) {
+    if (remote && peer && !['disabled', 'online'].includes(peer.state)) {
       const message = peer.issue || ({ waiting: '等待对端首次同步', offline: '待同步' })[peer.state];
       const notice = element('div', 'agents-notice', [peer.machineName, message].filter(Boolean).join(' · '));
       if (peer.receivedAt) notice.title = '上次同步 ' + new Date(peer.receivedAt).toLocaleString();
@@ -329,15 +346,14 @@
   }
   function footer(now) {
     const foot = element('footer', 'agents-foot');
-    for (const tool of ['claude', 'codex', 'antigravity']) {
+    for (const tool of SUBSCRIPTIONS) {
       const limits = data?.limits?.[tool];
       if (!limits?.available) continue;
       const five = remaining(limits.fiveHour), week = remaining(limits.sevenDay);
       const quota = element('span', 'agents-quota'), text = element('span');
       const part = (label, value) => {
         if (value === null) return [];
-        const number = element('b', value < 25 ? 'low' : '', value + '%');
-        return [document.createTextNode(label + ' '), number];
+        return [document.createTextNode(label + ' '), quotaNumber('b', value)];
       };
       const pieces = [...part('5h', five), ...(five !== null && week !== null ? [document.createTextNode(' · ')] : []), ...part('7d', week)];
       if (!pieces.length) continue;
@@ -347,9 +363,9 @@
       quota.title = product + ' 订阅剩余';
       const details = element('span', 'agents-quota-details');
       details.append(text);
-      const reset = week !== null && window.WhaleQuotaPresentation.resetCountdown(limits.sevenDay.resetsAt, now);
+      const reset = week && window.WhaleQuotaPresentation.weeklyReset(limits.sevenDay.resetsAt, now);
       if (reset) {
-        details.append(' ', element('span', 'agents-quota-reset', reset));
+        details.append(' ', element('span', 'agents-quota-reset quota-text-' + reset.level, reset.text));
         quota.title += ' · 周额度重置于 ' + new Date(limits.sevenDay.resetsAt).toLocaleString('zh-CN');
       }
       quota.append(toolIcon({ tool }, tool === 'antigravity' ? 'gemini' : tool), details);

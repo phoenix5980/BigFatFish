@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { browserModule } from './helpers/browser-module.mjs';
 
-const presentation = browserModule('usage-presentation.js');
+const presentation = browserModule('usage-presentation.js', { WhaleQuotaPresentation: browserModule('quota-presentation.js') });
 const time = (at, includeDate) => new Intl.DateTimeFormat('zh-CN', { ...(includeDate ? { month: 'numeric', day: 'numeric' } : {}),
   hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
 
@@ -17,6 +17,9 @@ test('a subscription shows its windows side by side with when each resets; a res
   assert.deepEqual([...presentation.quotaStats(reset)].map(stat => stat.name + stat.value), ['5小时已重置', '7天剩余40%']);
   assert.deepEqual([...presentation.quotaResets(reset)], ['7天 ' + time('2026-10-01T12:00:00Z', true) + ' 重置'], 'a reset window has no reset time');
   assert.equal(presentation.quotaStats({ fiveHour: { remainingPercent: 12 } })[0].level, 'low');
+  assert.equal(presentation.quotaStats({ fiveHour: { remainingPercent: 19.9 } })[0].value, '<20%');
+  assert.equal(presentation.hasSubscription({ sevenDay: { remainingPercent: null } }), false);
+  assert.deepEqual({ ...presentation.quotaStats({ sevenDay: { remainingPercent: null } })[0] }, { name: '7天剩余', value: '--', level: 'ok' });
   assert.equal(presentation.hasSubscription({ fiveHour: { reset: true }, sevenDay: null }), false);
   assert.equal(presentation.hasSubscription({ ...quota, available: false }), false);
 });
