@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
-import { ROOT, DATA_HOME, VERSION, readJson, writeJson } from './paths.mjs';
+import { ROOT, DATA_HOME, CLAUDE_HOME, VERSION, readJson, writeJson } from './paths.mjs';
 import { WhaleService } from './service.mjs';
 import { SessionMonitor } from './session-monitor.mjs';
 import { createWidgetHost } from '../lib/widget-host.mjs';
@@ -18,6 +18,7 @@ import { claudeIntegrationStatus, configureClaudeStatusline } from './claude-int
 import { AgentBoard } from './agents/board.mjs';
 import { jumpTo } from './agents/jump.mjs';
 import { WorkbenchService } from './workbench/service.mjs';
+import { PeerMonitor } from './agents/peer-monitor.mjs';
 import { TaskRunner } from './workbench/runner.mjs';
 import { SummaryService } from './workbench/summary.mjs';
 
@@ -32,7 +33,7 @@ async function change(work) {
 }
 
 // Dispatch original resource handlers entirely in process; no HTTP listener exists.
-export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(os.homedir(), '.claude'), dshHome = null, service = null, secretVault = null, monitor = true, autoRefresh = true, fetchImpl, fxFetchImpl = fetchImpl, chatFetchImpl = fetchImpl, chatActivityOptions = {}, onStop = () => {}, onShow = () => {}, onChatNotice = () => {}, onWorkNotice = () => {}, onOpenWorkbench = () => false, statusInfo = () => ({}), agentJump = jumpTo, agentOptions = {}, runnerOptions = {} } = {}) {
+export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME, dshHome = null, service = null, secretVault = null, monitor = true, autoRefresh = true, fetchImpl, fxFetchImpl = fetchImpl, chatFetchImpl = fetchImpl, chatActivityOptions = {}, onStop = () => {}, onShow = () => {}, onChatNotice = () => {}, onWorkNotice = () => {}, onOpenWorkbench = () => false, statusInfo = () => ({}), agentJump = jumpTo, agentOptions = {}, runnerOptions = {} } = {}) {
   fs.mkdirSync(dataDir, { recursive: true });
   migrateData(dataDir);
   const whale = service || new WhaleService({ dataDir, secretVault, ...(fetchImpl ? { fetchImpl } : {}) });
@@ -52,7 +53,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
   whale.onTurnEnd = turn => book.codexTurn(turn);
   whale.petUsedDuring = (context, from, to) => !!chat?.billing.usedBetween({ baseUrl: context.baseUrl, key: context.key }, from, to);
   // The task window: what each Claude Code, Codex and DSH session is doing.
-  const agents = new AgentBoard({ dataDir, dshHome, codexHome: whale.config.codexHome, geminiHome: path.join(os.homedir(), '.gemini'), ...agentOptions });
+  const agents = new AgentBoard({ dataDir, dshHome, claudeHome, codexHome: whale.config.codexHome, geminiHome: path.join(os.homedir(), '.gemini'), ...agentOptions });
   const limits = () => ({ claude: claudeSubscription(dataDir), codex: whale.subscriptionRateLimits({ includeInactive: true }),
     ...(google ? { antigravity: google.view() } : {}), ...(book.dshBalance ? { dsh: book.dshBalance } : {}) });
   workbench = new WorkbenchService({ dataDir, agents, limits });
@@ -60,6 +61,8 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
   workbench.attachRunner(runner);
   agents.extraRows = () => runner.rows();
   agents.suppressedSessions = () => runner.sessionIds();
+  agents.remote = new PeerMonitor({ dataDir, localRows: now => agents.localRows(now, { peerOnly: true }) });
+  agents.remote.start();
   summary = new SummaryService({ dataDir, codexHome: whale.config.codexHome, dshHome: dshHome || path.join(os.homedir(), '.dsh'), agents, runner, settings: workbench.settings, chat: () => chatService() });
   const watcher = monitor ? new SessionMonitor(whale, { onSession: view => agents.codexSession(view) }) : null;
   watcher?.start();
@@ -145,7 +148,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
         return jsonResult(405, { ok: false });
       }
       if (url.pathname === '/api/agents' && method === 'GET') return jsonResult(200, { ok: true, rows: agents.rows(), watching: !!watcher,
-        dsh: agents.dshStatus(), claude: claudeIntegrationStatus({ claudeHome }), limits: limits() });
+        remote: agents.remote.status(), dsh: agents.dshStatus(), claude: claudeIntegrationStatus({ claudeHome }), limits: limits() });
       if (url.pathname === '/api/workbench/tasks' && method === 'GET') return jsonResult(200, workbench.snapshot());
       if (url.pathname === '/api/workbench/tasks/draft' && method === 'POST') return change(() => workbench.createDraft(parsed()));
       if (url.pathname === '/api/workbench/tasks/start' && method === 'POST') return change(() => workbench.startDraft(parsed().draftId, { by: 'ui' }));
@@ -188,7 +191,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
         const id = parsed()?.id, row = typeof id === 'string' ? agents.find(id) : null;
         if (!row) return jsonResult(404, { ok: false, error: '这个会话已经不在了' });
         if (agentRoute[1] === 'hide') return jsonResult(200, { ok: agents.hide(id) });
-        if (row.tool === 'antigravity') return jsonResult(200, { ok: !!onOpenWorkbench(), target: 'workbench' });
+        if (row.tool === 'antigravity' || row.source === 'remote') return jsonResult(200, { ok: !!onOpenWorkbench(row.id), target: 'workbench' });
         try {
           const result = await agentJump(row);
           return jsonResult(result.ok ? 200 : 400, result);
@@ -254,7 +257,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
   }
   function close() {
     if (closeJob) return closeJob;
-    closing = true; clearInterval(timer);
+    closing = true; clearInterval(timer); agents.remote.close();
     closeJob = (async () => {
       const failures = [];
       try { await chat?.close(); } catch (error) { failures.push(error); }

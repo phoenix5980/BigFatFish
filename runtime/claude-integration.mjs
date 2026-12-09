@@ -1,7 +1,6 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { DATA_HOME, ROOT, readJson, writeJson } from './paths.mjs';
+import { CLAUDE_HOME, DATA_HOME, ROOT, readJson, writeJson } from './paths.mjs';
 import { CLAUDE_TRACKED_EVENTS } from './agents/claude-hooks.mjs';
 import { hookCommand, referencesHook } from './agents/hook-command.mjs';
 
@@ -21,20 +20,20 @@ const withoutOwn = groups => groups.map(group => ({ ...group,
 const hasOwn = (groups, names) => Array.isArray(groups) && groups.some(group => Array.isArray(group?.hooks) && group.hooks.some(hook => ownedHook(hook, names)));
 const defaultNodePath = ['/opt/homebrew/bin/node', '/usr/local/bin/node'].find(candidate => fs.existsSync(candidate)) || process.execPath;
 // Inside the desktop app the fallback runtime is Electron, which runs scripts as Node only when told to.
-export function configureClaudeStatusline(action, { claudeHome = path.join(os.homedir(), '.claude'), dataDir = DATA_HOME, nodePath = defaultNodePath, platform = process.platform } = {}) {
+export function configureClaudeStatusline(action, { claudeHome = CLAUDE_HOME, dataDir = DATA_HOME, nodePath = defaultNodePath, platform = process.platform } = {}) {
   const settingsFile = path.join(claudeHome, 'settings.json');
   const settings = readJson(settingsFile, {});
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Claude 设置不是 JSON 对象');
   const hooks = settings.hooks || {};
   if (typeof hooks !== 'object' || Array.isArray(hooks) || Object.values(hooks).some(groups => groups && !Array.isArray(groups))) throw new Error('Claude hooks 设置格式无效');
-  if (action === 'install') {
-    if (settings.statusLine && !ownedCommand(settings.statusLine.command)) throw new Error('Claude 已配置其他状态栏命令，未覆盖');
+  if (action === 'install' || action === 'install-hooks') {
+    if (action === 'install' && settings.statusLine && !ownedCommand(settings.statusLine.command)) throw new Error('Claude 已配置其他状态栏命令，未覆盖');
     const commandFor = name => hookCommand([nodePath, script(name), '--data-dir', dataDir], platform, !!process.versions.electron && nodePath === process.execPath);
     const command = commandFor('claude-statusline.mjs');
     const hook = commandFor('claude-hook.mjs');
     const nextHooks = { ...hooks };
     for (const event of CLAUDE_TRACKED_EVENTS) nextHooks[event] = [...withoutOwn(hooks[event] || []), { hooks: [{ type: 'command', command: hook, timeout: 5 }] }];
-    const next = { ...settings, statusLine: { type: 'command', command }, hooks: nextHooks };
+    const next = { ...settings, ...(action === 'install' ? { statusLine: { type: 'command', command } } : {}), hooks: nextHooks };
     if (JSON.stringify(settings) === JSON.stringify(next)) return 'already-installed';
     writeJson(settingsFile, next);
     return 'installed';
@@ -54,17 +53,17 @@ export function configureClaudeStatusline(action, { claudeHome = path.join(os.ho
     writeJson(settingsFile, rest);
     return 'uninstalled';
   }
-  throw new Error('Use install or uninstall');
+  throw new Error('Use install, install-hooks or uninstall');
 }
 
 // Whether Claude Code reports to the pet: its status line and Stop hook are
 // the pet's. `tracking` adds the hooks the task window needs, which earlier
 // versions did not install.
-export function claudeIntegrationStatus({ claudeHome = path.join(os.homedir(), '.claude') } = {}) {
+export function claudeIntegrationStatus({ claudeHome = CLAUDE_HOME } = {}) {
   let settings;
   try { settings = readJson(path.join(claudeHome, 'settings.json'), {}); } catch { return { installed: false, statusLine: 'unreadable', stop: false, tracking: false }; }
   const statusLine = !settings?.statusLine ? 'none' : ownedCommand(settings.statusLine.command) ? 'pet' : 'other';
   const stop = hasOwn(settings?.hooks?.Stop);
-  const tracking = statusLine === 'pet' && CLAUDE_TRACKED_EVENTS.every(event => hasOwn(settings?.hooks?.[event], ['claude-hook.mjs']));
+  const tracking = CLAUDE_TRACKED_EVENTS.every(event => hasOwn(settings?.hooks?.[event], ['claude-hook.mjs']));
   return { installed: statusLine === 'pet' && stop, statusLine, stop, tracking };
 }

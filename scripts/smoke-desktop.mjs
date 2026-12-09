@@ -8,7 +8,8 @@ const binary = process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Elec
 const electron = process.env.WHALE_ELECTRON_PATH || path.join(DATA_HOME, 'desktop-runtime', 'node_modules', 'electron', 'dist', binary);
 if (!fs.existsSync(electron)) throw new Error('Install the desktop component or set WHALE_ELECTRON_PATH to its executable.');
 const inputOnly = process.argv.includes('--input-focus');
-const outputParent = path.resolve(process.argv.slice(2).find(arg => arg !== '--input-focus') || path.join(ROOT, 'qa-output'));
+const peersOnly = process.argv.includes('--peer-sessions');
+const outputParent = path.resolve(process.argv.slice(2).find(arg => !['--input-focus', '--peer-sessions'].includes(arg)) || path.join(ROOT, 'qa-output'));
 fs.mkdirSync(outputParent, { recursive: true });
 const output = fs.mkdtempSync(path.join(outputParent, 'desktop-0.3.0-'));
 // Keep Unix socket paths short and isolate both Electron storage and Codex data.
@@ -36,8 +37,9 @@ async function run(phase) {
 
 try {
   if (inputOnly) await run('input');
+  else if (peersOnly) await run('peers');
   else { await run('initial'); await run('restart'); }
-  process.stdout.write('Desktop smoke passed (' + (inputOnly ? 'input focus' : 'initial + process restart') + '): ' + output + '\n');
+  process.stdout.write('Desktop smoke passed (' + (inputOnly ? 'input focus' : peersOnly ? 'peer sessions' : 'initial + process restart') + '): ' + output + '\n');
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }

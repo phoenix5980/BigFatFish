@@ -3,6 +3,7 @@ import { readDshSessions } from './dsh.mjs';
 import { antigravityRows } from './antigravity.mjs';
 import { agentRow } from './row.mjs';
 import { SessionNames } from './session-names.mjs';
+import { ClaudeTitles } from './claude-titles.mjs';
 
 // The task window's list: one row per open Claude Code or Codex session.
 //   green  running (breathing) or done
@@ -16,11 +17,12 @@ const RANK = { red: 0, yellow: 1, green: 2, gray: 3 };
 const ANSWER_GRACE = 2000;
 
 export class AgentBoard {
-  constructor({ dataDir, codexHome, geminiHome, dshHome = null, dshPollMs = 1000, extraRows = () => [], suppressedSessions = () => new Set(), now = () => Date.now(), stuckMs = 15 * MINUTE, keepDoneMs = 30 * MINUTE, staleMs = 120 * MINUTE } = {}) {
+  constructor({ dataDir, codexHome, geminiHome, claudeHome, dshHome = null, dshPollMs = 1000, extraRows = () => [], suppressedSessions = () => new Set(), now = () => Date.now(), stuckMs = 15 * MINUTE, keepDoneMs = 30 * MINUTE, staleMs = 120 * MINUTE } = {}) {
     Object.assign(this, { dataDir, dshHome, dshPollMs, extraRows, suppressedSessions, now, stuckMs, keepDoneMs, staleMs });
     this.codex = new Map(); this.approvals = new Map(); this.hidden = new Map();
     this.dshCache = { at: 0, rows: [], error: '' };
     this.names = new SessionNames({ codexHome, geminiHome });
+    this.claudeTitles = new ClaudeTitles(claudeHome);
   }
 
   // DSH's projection cache is read at most once a second, so the task window's
@@ -67,8 +69,8 @@ export class AgentBoard {
   // Every open session, most urgent first: red, yellow, running, done, idle.
   // A Claude session leaves when it ends; Codex never says so, so its rows
   // leave after two hours without a word.
-  rows() {
-    const now = this.now(), rows = [];
+  localRows(now = this.now(), { peerOnly = false } = {}) {
+    const rows = [];
     let suppressed = new Set(), extra = [];
     try { suppressed = this.suppressedSessions() || new Set(); } catch {}
     try { extra = this.extraRows() || []; } catch {}
@@ -80,10 +82,17 @@ export class AgentBoard {
       const row = this.claudeRow(session, now);
       if (row) rows.push(row);
     }
-    for (const row of this.dshRows(now).rows) if (!suppressed.has(row.sessionId)) rows.push(row);
-    rows.push(...antigravityRows(this.dataDir, now, this));
-    for (const row of extra) rows.push(this.dispatchedRow(row, now));
-    const shown = rows.filter(row => this.hidden.get(row.id) !== row.key);
+    if (!peerOnly) {
+      for (const row of this.dshRows(now).rows) if (!suppressed.has(row.sessionId)) rows.push(row);
+      rows.push(...antigravityRows(this.dataDir, now, this));
+    }
+    for (const row of extra) if (!peerOnly || row.tool === 'codex') rows.push(this.dispatchedRow(row, now));
+    return rows;
+  }
+
+  rows() {
+    const now = this.now(), all = this.localRows(now).concat(this.remote?.rows(now) || []);
+    const shown = all.filter(row => this.hidden.get(row.id) !== row.key);
     // The longest wait first among alerts, the newest first among the rest.
     const alert = row => row.color === 'red' || row.color === 'yellow';
     return shown.sort((a, b) => RANK[a.color] - RANK[b.color] || (alert(a) ? a.since - b.since : (a.state === 'done') - (b.state === 'done') || b.since - a.since));
@@ -91,6 +100,7 @@ export class AgentBoard {
 
   find(id) {
     const now = this.now();
+    if (String(id).startsWith('remote:')) return this.remote?.rows(now).find(row => row.id === id) || null;
     try { const extra = this.extraRows().find(row => row.id === id); if (extra) return this.dispatchedRow(extra, now); } catch {}
     const view = this.codex.get(String(id).replace(/^codex:/, ''));
     if (String(id).startsWith('codex:') && view) return this.codexRow(view, now);
@@ -131,14 +141,15 @@ export class AgentBoard {
     if (state === 'running' && now - view.activeAt >= this.stuckMs) { state = 'stuck'; since = view.activeAt; }
     if (state === 'done' && now - since >= this.keepDoneMs) state = 'idle';
     const chat = this.names.get('codex', view.sessionId, now);
-    return agentRow({ ...chat, modelLabel: view.model || chat.modelLabel, id: 'codex:' + view.sessionId, key, tool: 'codex', app: !!view.app, cwd: view.cwd, state, since, activeAt: view.activeAt,
+    return agentRow({ ...chat, modelLabel: view.model || chat.modelLabel, id: 'codex:' + view.sessionId, sessionId: view.sessionId, key, tool: 'codex', app: !!view.app, cwd: view.cwd, state, since, activeAt: view.activeAt,
       tokens: view.tokens, contextWindow: view.contextWindow });
   }
 
   claudeRow({ sessionId, state: hook, usage }, now) {
     if (!hook && !usage) return null;
-    const fields = { id: 'claude:' + sessionId, tool: 'claude', app: false, cwd: hook?.cwd || usage?.cwd || '',
-      title: usage?.title || hook?.title || '', modelLabel: usage?.modelLabel || hook?.modelLabel, projectDir: usage?.projectDir,
+    const titles = this.claudeTitles.get(hook?.transcriptProject, sessionId, now);
+    const fields = { id: 'claude:' + sessionId, sessionId, tool: 'claude', app: false, cwd: hook?.cwd || usage?.cwd || '',
+      title: titles.custom || usage?.title || hook?.title || titles.auto || '', modelLabel: usage?.modelLabel || hook?.modelLabel, projectDir: usage?.projectDir,
       tokens: usage?.tokens ?? null, contextWindow: usage?.contextWindow ?? null, contextPercent: usage?.contextPercent ?? null };
     // Open but not doing anything: just started, or heard of only through
     // its status line, before any of the pet's hooks ran in it.

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { readJson, writeJson } from '../paths.mjs';
 import { saveClaudeTurn } from '../claude-usage.mjs';
 import { label } from './row.mjs';
+import { transcriptProject } from './claude-titles.mjs';
 
 // What a Claude Code session is doing, as its hooks and status line report it.
 // Each session keeps two small files in the agents folder: the hooks write the
@@ -52,6 +53,7 @@ export function recordClaudeHook(dataDir, input, now = Date.now()) {
   if (state === 'idle' && previous) return false;
   writeJson(files.state, { tool: 'claude', sessionId: input.session_id.slice(0, 200), cwd: text(input.cwd, 4096) || previous?.cwd || '',
     title: label(input.session_name) || previous?.title || '', modelLabel: label(input.model) || previous?.modelLabel || '',
+    transcriptProject: transcriptProject(input.transcript_path, input.session_id) || previous?.transcriptProject || '',
     state, since: now, startedAt: state === 'running' ? now : previous?.startedAt ?? null });
   return true;
 }

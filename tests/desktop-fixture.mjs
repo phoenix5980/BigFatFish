@@ -8,6 +8,7 @@ import { saveClaudeTurn, saveClaudeUsage } from '../runtime/claude-usage.mjs';
 import { bridgeRequest } from '../runtime/bridge.mjs';
 import { writeJson } from '../runtime/paths.mjs';
 import { claudeFiles, recordClaudeHook } from '../runtime/agents/claude-hooks.mjs';
+import { PeerMonitor, identity, pair, disable } from '../runtime/agents/peer-monitor.mjs';
 
 let clockOffset = 0;
 // Sessions the task window was asked to go to; no terminal is touched.
@@ -128,9 +129,11 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     window.webContents.sendInputEvent({ type: 'mouseUp', button, clickCount: 1, ...point });
     await delay(300);
   }
-  async function capture(name) {
+  async function capture(name, selector) {
     await delay(200);
-    const frame = await window.webContents.capturePage();
+    const area = selector && await js(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      return { x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height) }; })()`);
+    const frame = await window.webContents.capturePage(area || undefined);
     assert.ok(!frame.isEmpty());
     const pixels = frame.toBitmap();
     assert.ok(pixels.some((value, index) => index % 4 === 3 && value > 0), 'transparent/blank frame');
@@ -177,7 +180,7 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
   await js('window.__playedAudio = []; HTMLMediaElement.prototype.play = function () { window.__playedAudio.push(this.src); return Promise.resolve(); }; undefined;');
   passed.push('free desktop loads visible assets and balance without Codex');
 
-  if (process.platform === 'darwin') {
+  if (process.platform === 'darwin' && phase !== 'peers') {
     assert.equal(typeof chatShortcutAvailable, 'boolean');
     activateChatShortcut();
     await until("!document.getElementById('chat-composer').hidden && document.activeElement === document.getElementById('chat-input')", 'Ctrl+0 did not open a focused chat composer');
@@ -224,6 +227,44 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     assert.equal(await js("(() => { const r = document.querySelector('.agents-mini').getBoundingClientRect(); return Math.round(innerWidth - r.right) === 16 && Math.round(r.top) === 44; })()"), true, 'the task window sits in the top right corner');
     assert.deepEqual(await js("[...document.querySelectorAll('.agents-row')].map(row => row.querySelector('.agents-state').textContent + ' ' + row.querySelector('.agents-tok').textContent)"), ['提问 ', '处理中 6m 64.5k', '完成 ']);
     await capture('agents-panel');
+    const pcDir = path.join(path.dirname(dataDir), 'peer-pc'), shared = path.join(path.dirname(dataDir), 'peer-exchange');
+    fs.mkdirSync(shared);
+    pair(dataDir, shared, identity(pcDir)); pair(pcDir, shared, identity(dataDir));
+    const pc = new PeerMonitor({ dataDir: pcDir, name: 'Fixture-PC', platform: 'win32', localRows: () => [
+      { tool: 'codex', sessionId: 'fixture-codex', chatTitle: 'Windows Codex', state: 'running', since: at, activeAt: at },
+      { tool: 'claude', sessionId: 'fixture-Claude', chatTitle: 'Windows Claude', state: 'question', since: at, activeAt: at },
+    ] });
+    await pc.tick(); await dispatcher.agents.remote.tick();
+    await until("document.querySelectorAll('.agents-row[data-id^=\"remote:\"]').length === 2", 'paired Windows rows did not render');
+    assert.match(await js("document.querySelector('.agents-row[data-id^=\"codex:\"] .agents-host').textContent"), /^本机 · /);
+    const displayed = await js(`[...document.querySelectorAll('.agents-row[data-id^="remote:"]')].map(r =>
+      ['.agents-proj', '.agents-host', '.agents-state', '.agents-tok'].map(s => r.querySelector(s).textContent))`);
+    assert.deepEqual(displayed, [['Windows Claude', 'Windows · Fixture-PC', '提问', ''], ['Windows Codex', 'Windows · Fixture-PC', '处理中', '']]);
+    assert.equal(await js("[...document.querySelectorAll('.agents-row[data-id^=\"remote:\"] .agents-host')].every(el => el.scrollWidth <= el.clientWidth)"), true, 'the machine label should fit beneath the title and status');
+    await capture('agents-peers', '.agents-mini');
+    for (const tool of ['claude', 'codex']) {
+      const row = dispatcher.agents.remote.rows().find(item => item.tool === tool);
+      await js("document.querySelector('.agents-row[data-id=\"" + row.id + "\"]').click()");
+      let detail = '';
+      for (let attempt = 0; attempt < 50; attempt++) {
+        await delay(100);
+        const bench = window.constructor.getAllWindows().find(win => win.webContents.getURL().endsWith('/workbench.html'));
+        if (bench) detail = await bench.webContents.executeJavaScript("document.querySelector('#wb-detail')?.textContent || ''");
+        if (detail.startsWith(row.chatTitle)) break;
+      }
+      assert.ok(detail.startsWith(row.chatTitle) && detail.includes('Windows · Fixture-PC') && detail.includes('上次同步'), 'wrong remote detail: ' + detail.slice(0, 120));
+      assert.equal(detail.includes('上一次回答'), false);
+    }
+    window.constructor.getAllWindows().find(win => win.webContents.getURL().endsWith('/workbench.html'))?.hide();
+    window.focus();
+    disable(dataDir); await dispatcher.agents.remote.tick();
+    await until("!document.querySelector('.agents-row[data-id^=\"remote:\"]')", 'disabled peer was still visible');
+    passed.push('both machines and both remote tools render with distinct titles, states, host labels and selected workbench details');
+    if (phase === 'peers') {
+      assert.deepEqual(errors, []);
+      fs.writeFileSync(path.join(output, phase + '.json'), JSON.stringify({ phase, passed, rendererErrors: errors }, null, 2));
+      await dispatcher.close(); app.quit(); return;
+    }
     await click('.agents-row[data-id="claude:fixture-done"]');
     for (let i = 0; !agentJumps.length && i < 50; i++) await delay(100);
     assert.deepEqual(agentJumps, ['claude:fixture-done']);

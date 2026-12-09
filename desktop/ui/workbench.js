@@ -49,6 +49,7 @@ import { createChatClient } from '/chat-client.js';
       done: '完成', failed: '失败', timeout: '超时', aborted: '中断' }[value] || value || '');
   }
   function stateText(row) {
+    if (row.state === 'unconfirmed') return '待同步';
     const label = STATE[row.state] || row.state || '';
     if ((row.state === 'running' || row.state === 'stuck') && Number.isFinite(row.since)) {
       const minutes = Math.max(0, Math.floor((Date.now() - row.since) / 60000));
@@ -198,6 +199,7 @@ import { createChatClient } from '/chat-client.js';
     const buckets = Array.from({ length: 24 }, () => ({ tasks: 0, state: 'idle', row: null }));
     const rank = { idle: 0, done: 1, running: 2, waiting: 3, failed: 4 };
     for (const row of rows) {
+      if (row.state === 'unconfirmed') continue;
       let begin = Number(row.startedAt ?? row.since ?? row.activeAt);
       if (!Number.isFinite(begin)) continue;
       const running = row.state === 'running' || row.state === 'stuck';
@@ -304,7 +306,7 @@ import { createChatClient } from '/chat-client.js';
     if (!recent.length) { target.append(el('span', 'wb-muted', '暂无完成的任务')); return; }
     for (const row of recent) {
       const item = el('div', 'wb-recent-item');
-      item.append(el('b', '', titleOf(row)), el('small', '', (TOOL[row.tool] || row.tool) + ' · ' + (row.place || row.name || '') + ' · ' + ago(row.activeAt)));
+      item.append(el('b', '', titleOf(row)), el('small', '', [TOOL[row.tool] || row.tool, row.machineLabel, row.place || row.name, ago(row.activeAt)].filter(Boolean).join(' · ')));
       target.append(item);
     }
   }
@@ -324,7 +326,7 @@ import { createChatClient } from '/chat-client.js';
       button.dataset.id = row.id;
       const main = el('span', 'wb-row-main');
       main.append(el('span', 'wb-row-title', titleOf(row)),
-        el('span', 'wb-row-sub', [TOOL[row.tool] || row.tool, row.place || row.cwd || ''].filter(Boolean).join(' · ')));
+        el('span', 'wb-row-sub', [TOOL[row.tool] || row.tool, row.machineLabel, row.place || row.cwd].filter(Boolean).join(' · ')));
       const side = el('span', 'wb-row-side');
       side.append(el('span', 'wb-row-state ' + color(row), stateText(row)), el('span', 'wb-row-tok', tokens(row.tokens)));
       button.append(dotFor(row), main, side);
@@ -488,7 +490,7 @@ import { createChatClient } from '/chat-client.js';
     }
     selected = row.id;
     target.append(el('h2', '', titleOf(row)));
-    target.append(el('div', 'wb-detail-meta', [TOOL[row.tool] || row.tool, row.place || row.cwd].filter(Boolean).join(' · ')));
+    target.append(el('div', 'wb-detail-meta', [TOOL[row.tool] || row.tool, row.machineLabel, row.place || row.cwd].filter(Boolean).join(' · ')));
     const status = el('div', 'wb-detail-status');
     status.append(dotFor(row), el('span', '', stateText(row) + (row.reason ? ' · ' + row.reason : '')));
     target.append(status);
@@ -500,12 +502,18 @@ import { createChatClient } from '/chat-client.js';
       cell.append(el('span', '', label), el('b', '', String(value)));
       grid.append(cell);
     };
-    add('上下文', row.tokens === null || row.tokens === undefined ? '未统计' : tokens(row.tokens) + (Number.isFinite(row.contextPercent) ? ' · ' + Math.round(row.contextPercent) + '%' : ''));
-    add('步骤', Number.isFinite(row.step) ? (row.steps ? row.step + ' / ' + row.steps : String(row.step)) : '—');
+    if (row.source === 'remote') {
+      add('上次同步', new Date(row.remoteAt).toLocaleString());
+      if (row.state === 'unconfirmed') add('上次状态', STATE[row.lastState]);
+    } else {
+      add('上下文', row.tokens === null || row.tokens === undefined ? '未统计' : tokens(row.tokens) + (Number.isFinite(row.contextPercent) ? ' · ' + Math.round(row.contextPercent) + '%' : ''));
+      add('步骤', Number.isFinite(row.step) ? (row.steps ? row.step + ' / ' + row.steps : String(row.step)) : '—');
+    }
     add('最近活动', ago(row.activeAt || row.since));
     add('项目', row.projectName);
     add('会话', row.sessionId ? String(row.sessionId).slice(0, 18) : '');
     if (grid.childNodes.length) target.append(grid);
+    if (row.source === 'remote') { target.scrollTop = scroll; return; }
 
     if (Number.isFinite(row.contextPercent)) {
       const bar = el('div', 'wb-bar' + (row.contextPercent >= 80 ? ' full' : ''));
@@ -553,8 +561,9 @@ import { createChatClient } from '/chat-client.js';
       { label: '排队', test: row => row.taskStatus === 'queued' },
       { label: '运行中', test: row => row.state === 'running' || row.state === 'stuck' },
       { label: '等你处理', test: row => row.state === 'question' || row.state === 'permission' },
-      { label: '完成 / 结束', test: row => row.taskStatus !== 'queued' && !['running', 'stuck', 'question', 'permission'].includes(row.state) },
+      { label: '完成 / 结束', test: row => row.taskStatus !== 'queued' && !['running', 'stuck', 'question', 'permission', 'unconfirmed'].includes(row.state) },
     ];
+    if (list.some(row => row.state === 'unconfirmed')) columns.push({ label: '待同步', test: row => row.state === 'unconfirmed' });
     target.replaceChildren();
     for (const column of columns) {
       const items = list.filter(column.test);
@@ -568,7 +577,7 @@ import { createChatClient } from '/chat-client.js';
         card.type = 'button';
         card.append(
           el('b', '', titleOf(row)),
-          el('span', '', (TOOL[row.tool] || row.tool) + ' · ' + (row.place || row.name || '')),
+          el('span', '', [TOOL[row.tool] || row.tool, row.machineLabel, row.place || row.name].filter(Boolean).join(' · ')),
           el('em', '', stateText(row) + ' · ' + tokens(row.tokens)),
         );
         card.addEventListener('click', () => {
@@ -645,7 +654,7 @@ import { createChatClient } from '/chat-client.js';
         bar.style.top = (7 + index * 16) + 'px';
         const beginTime = new Date(begin).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
         const endTime = new Date(end).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
-        bar.title = titleOf(row) + ' · ' + stateText(row) + ' · ' + beginTime + '–' + endTime;
+        bar.title = [titleOf(row), row.machineLabel, stateText(row), beginTime + '–' + endTime].filter(Boolean).join(' · ');
         if (widthPct < 7) bar.textContent = '';
         bar.addEventListener('click', () => {
           selected = row.id;
@@ -1097,7 +1106,7 @@ import { createChatClient } from '/chat-client.js';
       { group: '操作', title: '刷新任务', hint: '重新读取', run: () => refresh() },
       { group: '操作', title: '今日复盘', hint: '生成日报', run: () => showReport(false) },
     ];
-    if (row) {
+    if (row && row.source !== 'remote') {
       commands.push({ group: '当前任务', title: '生成 / 刷新摘要', hint: titleOf(row), run: () => generateSummary(row) });
       if (row.taskId && row.canStop) {
         commands.push({ group: '当前任务', title: '停止任务', hint: titleOf(row), run: () => stopTask(row.taskId) });
@@ -1105,7 +1114,7 @@ import { createChatClient } from '/chat-client.js';
     }
     for (const item of visibleRows().slice(0, 40)) {
       commands.push({
-        group: '任务', title: titleOf(item), hint: (TOOL[item.tool] || item.tool) + ' · ' + stateText(item),
+        group: '任务', title: titleOf(item), hint: [TOOL[item.tool] || item.tool, item.machineLabel, stateText(item)].filter(Boolean).join(' · '),
         run: () => {
           selected = item.id;
           showView('detail');
@@ -1317,6 +1326,13 @@ import { createChatClient } from '/chat-client.js';
       if (button) showTab(button.dataset.tab);
     });
     $('wb-settings').addEventListener('submit', saveSettings);
+    window.whaleWorkbench?.onSelectRow?.(async id => {
+      await refresh();
+      if (!rows.some(row => row.id === id)) return;
+      if (!visibleRows().some(row => row.id === id)) $('wb-filters').querySelector('[data-filter="all"]').click();
+      selected = id;
+      showTab('tasks'); showView('detail'); render();
+    });
     const tick = () => { const clock = $('wb-clock'); if (clock) clock.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false }); };
     tick(); setInterval(tick, 1000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); if (!chatGenerating) loadChat(); } });

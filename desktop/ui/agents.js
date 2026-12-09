@@ -95,10 +95,12 @@
     return Math.floor(minutes / 60) + ' 小时' + (minutes % 60 ? ' ' + minutes % 60 + ' 分钟' : '');
   }
   function stateText(row, now) {
+    if (row.state === 'unconfirmed') return '待同步';
     const label = STATE_TEXT[row.state] || '';
     return ['running', 'stuck'].includes(row.state) && now - row.since >= 60000 ? label + ' ' + span(now - row.since) : label;
   }
   function stateSentence(row, now) {
+    if (row.state === 'unconfirmed') return '待同步，上次状态为' + STATE_TEXT[row.lastState];
     const held = words(now - row.since);
     return {
       running: '处理中，已经 ' + held,
@@ -115,6 +117,7 @@
   // When the conversation's tokens are not known yet, the tool's own 5h quota stands in.
   function tokenCell(row) {
     const cell = element('span', 'agents-tok');
+    if (row.source === 'remote') return cell;
     if (Number.isFinite(row.tokens)) {
       cell.textContent = tokens(row.tokens);
       if (row.contextPercent >= 80) cell.classList.add('full');
@@ -143,7 +146,8 @@
   // What the panel shows, to rebuild it only when that changes: the times are
   // shown to the minute.
   const showing = rows => JSON.stringify([settings, Math.floor(Date.now() / 60000), data?.limits, data?.claude,
-    rows.map(row => [row.id, row.state, row.since, row.tokens, row.contextPercent, row.chatTitle, row.projectName, row.modelLabel, row.app])]);
+    data?.remote?.state, data?.remote?.issue, data?.remote?.machineName,
+    rows.map(row => [row.id, row.state, row.lastState, row.since, row.tokens, row.contextPercent, row.chatTitle, row.projectName, row.modelLabel, row.machineLabel, row.app])]);
   function render({ force = false } = {}) {
     if (!settings.on) { panel?.remove(); card?.remove(); panel = card = null; shownKey = ''; return; }
     if (pressed || dragging || swiping) { deferred = true; return; }
@@ -172,7 +176,7 @@
       item.append(element('i', 'agents-dot ' + color), document.createTextNode(String(count)));
       counts.append(item);
     }
-    if (!rows.some(row => row.color !== 'gray')) counts.append(element('em', '', '空闲'));
+    if (!rows.some(row => row.color !== 'gray')) counts.append(element('em', '', rows.some(row => row.state === 'unconfirmed') ? '待同步' : '空闲'));
     const pin = element('button', 'agents-btn' + (settings.mode === 'pin' ? ' on' : ''));
     Object.assign(pin, { type: 'button', title: settings.mode === 'pin' ? '钉在屏幕上；点一下改为跟着大肥鱼' : '跟着大肥鱼；点一下钉在屏幕上' });
     pin.setAttribute('aria-label', '钉住位置');
@@ -195,6 +199,13 @@
     for (const row of rows) list.append(rowButton(row, now));
     const parts = [head, list];
     if (!rows.length) parts.push(element('div', 'agents-empty', '没有打开的会话'));
+    const peer = data?.remote;
+    if (peer && peer.state !== 'disabled' && (peer.state !== 'online' || !rows.some(row => row.source === 'remote'))) {
+      const message = peer.issue || ({ waiting: '等待对端首次同步', offline: '待同步', online: '暂无远程任务' })[peer.state];
+      const notice = element('div', 'agents-notice', [peer.machineName, message].filter(Boolean).join(' · '));
+      if (peer.receivedAt) notice.title = '上次同步 ' + new Date(peer.receivedAt).toLocaleString();
+      parts.push(notice);
+    }
     if (data?.claude?.installed && !data.claude.tracking) parts.push(claudeNotice());
     parts.push(footer());
     return parts;
@@ -205,14 +216,16 @@
     button.type = 'button';
     button.dataset.id = row.id;
     const name = displayName(row);
-    button.setAttribute('aria-label', [name, toolName(row), stateSentence(row, now)].join('，'));
+    button.setAttribute('aria-label', [name, toolName(row), row.machineLabel, stateSentence(row, now)].filter(Boolean).join('，'));
     const project = element('span', 'agents-proj', name);
     project.title = name;
-    if (row.tool === 'antigravity') {
-      button.classList.add('agents-google-row');
-      if (name !== row.modelLabel) project.replaceChildren(element('b', '', name), element('small', '', row.modelLabel));
-    } else if (settings.showChatTitles && row.chatTitle) project.classList.add('agents-chat-title');
-    button.append(dot(row), toolIcon(row), project, element('span', 'agents-state ' + row.color, stateText(row, now)));
+    const google = row.tool === 'antigravity';
+    if (google) button.classList.add('agents-google-row');
+    if (row.source === 'remote') button.classList.add('agents-remote-row');
+    if (settings.showChatTitles && row.chatTitle) project.classList.add('agents-chat-title');
+    const origin = element('small', 'agents-host', [row.machineLabel, google && name !== row.modelLabel && row.modelLabel].filter(Boolean).join(' · '));
+    origin.title = origin.textContent;
+    button.append(dot(row), toolIcon(row), project, origin, element('span', 'agents-state ' + row.color, stateText(row, now)));
     if (row.tool !== 'antigravity') button.append(tokenCell(row));
     button.addEventListener('click', () => jump(row.id));
     // The card opens once the pointer has moved onto the row and rests there.
@@ -357,7 +370,7 @@
   function showCard(id) {
     const row = (data?.rows || []).find(item => item.id === id), anchor = panel?.querySelector('.agents-row[data-id="' + CSS.escape(id) + '"]');
     if (!row || !anchor || !card) return hideCard();
-    const now = Date.now(), title = element('h4', '', displayName(row)), meta = element('div', 'agents-meta', [toolName(row), row.place || row.cwd].filter(Boolean).join(' · '));
+    const now = Date.now(), title = element('h4', '', displayName(row)), meta = element('div', 'agents-meta', [toolName(row), row.machineLabel, row.place || row.cwd].filter(Boolean).join(' · '));
     const say = element('div', 'agents-say');
     say.append(dot(row), element('span', '', stateSentence(row, now)));
     const usage = element('div', 'agents-usage');
@@ -369,10 +382,10 @@
         bar.append(fill);
         usage.append(bar, element('span', '', '上下文 ' + Math.round(row.contextPercent) + '%'));
       }
-    } else usage.append(element('span', '', '这个会话的用量还没统计到'));
+    } else usage.append(element('span', '', row.source === 'remote' ? '上次同步 ' + new Date(row.remoteAt).toLocaleString() : '这个会话的用量还没统计到'));
     const acts = element('div', 'agents-acts'), go = element('button', 'primary');
     go.type = 'button';
-    go.append(icon('jump'), document.createTextNode(row.tool === 'antigravity' ? '查看工作台' : row.app ? '打开 Codex' : '跳过去'));
+    go.append(icon('jump'), document.createTextNode(row.source === 'remote' || row.tool === 'antigravity' ? '查看工作台' : row.app ? '打开 Codex' : '跳过去'));
     go.addEventListener('click', () => jump(row.id));
     acts.append(go, element('span', 'agents-hint', '左右滑动这一行可以移除'));
     card.replaceChildren(title, meta, say, usage, acts);

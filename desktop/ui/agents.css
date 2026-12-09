@@ -53,7 +53,8 @@
 /* Rows. */
 .agents-rows { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; max-height: 330px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .agents-row {
-  display: grid; grid-template-columns: 9px 22px minmax(0, 1fr) auto auto; align-items: center; gap: 7px; width: 100%; height: 30px; padding: 0 8px 0 9px;
+  display: grid; grid-template-columns: 9px 22px minmax(0, 1fr) auto auto; grid-template-areas: "dot icon title state tokens" "dot icon host host host";
+  align-items: center; align-content: center; gap: 1px 7px; width: 100%; min-height: 36px; padding: 2px 8px 2px 9px;
   border: 0; border-radius: 9px; background: none; color: var(--ink); font-size: 12px; text-align: left;
 }
 .agents-row { touch-action: pan-y; }
@@ -64,9 +65,15 @@
 .agents-row:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 .agents-proj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .agents-chat-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
-.agents-row.agents-google-row { height: 36px; grid-template-columns: 9px 22px minmax(0, 1fr) auto; }
-.agents-google-row .agents-proj > * { display: block; overflow: hidden; text-overflow: ellipsis; }
-.agents-google-row .agents-proj small { color: var(--ink-3); font-weight: 500; }
+.agents-row:is(.agents-google-row, .agents-remote-row) { grid-template-columns: 9px 22px minmax(0, 1fr) auto; grid-template-areas: "dot icon title state" "dot icon host host"; }
+.agents-row > .agents-dot { grid-area: dot; }
+.agents-row > .agents-tool { grid-area: icon; }
+.agents-row > .agents-proj { grid-area: title; }
+.agents-row > .agents-state { grid-area: state; }
+.agents-row > .agents-tok { grid-area: tokens; }
+.agents-remote-row > .agents-tok { display: none; }
+.agents-host { grid-area: host; color: var(--ink-3); font-weight: 500; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agents-google-row .agents-host { white-space: normal; overflow-wrap: anywhere; }
 .agents-state { font-size: 11px; font-weight: 700; white-space: nowrap; }
 .agents-state.green { color: var(--ink-3); font-weight: 600; }
 .agents-state.yellow { color: var(--warn-text); }

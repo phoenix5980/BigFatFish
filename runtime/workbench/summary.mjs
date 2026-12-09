@@ -140,7 +140,7 @@ export class SummaryService {
     const task = this.runner?.find?.(id);
     if (task && task.status !== 'draft') return { kind: 'runner', task, digest: this.runnerDigest(task) };
     const row = this.agents?.find?.(id);
-    if (!row) return null;
+    if (!row || row.source === 'remote') return null;
     if (row.tool === 'codex') return { kind: 'row', row, digest: this.codexDigest(row) };
     return { kind: 'row', row, digest: this.rowDigest(row) };
   }
@@ -185,6 +185,7 @@ export class SummaryService {
       if (task.sessionId) seen.add(task.sessionId);
     }
     for (const row of this.agents?.rows?.() || []) {
+      if (row.source === 'remote') continue;
       if (row.sessionId && seen.has(row.sessionId)) continue;
       if (dayKey(row.activeAt || row.since) !== day) continue;
       const digest = row.tool === 'codex' ? this.codexDigest(row) : this.rowDigest(row);

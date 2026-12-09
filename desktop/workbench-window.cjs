@@ -88,13 +88,18 @@ function createWorkbenchWindow({ app, BrowserWindow, screen, root, origin, state
     reveal();
   }
 
-  function show() {
+  function show(id) {
     if (!win || win.isDestroyed()) create();
     else {
       if (win.isMinimized()) win.restore();
       try { win.setAlwaysOnTop(true); } catch {}
       win.show(); win.moveTop?.(); win.focus();
       try { win.setAlwaysOnTop(false); } catch {}
+    }
+    if (typeof id === 'string') {
+      const contents = win.webContents, select = () => contents.send('workbench-select-row', id);
+      if (contents.isLoadingMainFrame()) contents.once('did-finish-load', select);
+      else select();
     }
   }
 

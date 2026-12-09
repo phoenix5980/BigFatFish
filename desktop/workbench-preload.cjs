@@ -5,4 +5,5 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('whaleWorkbench', {
   platform: process.platform,
   command: name => ipcRenderer.send('workbench-command', String(name || '')),
+  onSelectRow: callback => { ipcRenderer.on('workbench-select-row', (_event, id) => callback(id)); },
 });

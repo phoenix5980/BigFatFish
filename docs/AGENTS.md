@@ -4,7 +4,7 @@
 
 ## 每一行
 
-每行依次显示状态点、工具图标、会话名称、状态和可用的用量数字。
+每行显示状态点、工具图标、会话名称、来源机器、任务状态和可用的本机会话用量。点远程行会在工作台打开这条会话的详情。
 
 在鲸鱼菜单的 **桌面 → 显示聊天标题** 可以切换会话名称。默认开启时，Codex、Claude、DSH 和 Gemini 优先显示聊天标题，缺少标题时显示项目名，两者都缺少时只显示模型名。关闭后从项目名开始显示。任务小窗、悬停详情和工作台共用这个设置，重启后会保留。
 
@@ -16,6 +16,7 @@
 | 红，闪 | 卡住 18m | 处理中，但 15 分钟没有任何新进展 |
 | 红，闪 | 出错 / 中断 | 这一轮出错停下，或被中断 |
 | 灰 | 空闲 | 开着但没在做事：刚打开还没发消息，或完成已经半小时 |
+| 灰 | 待同步 | 远程机器两分钟没有发来新快照，详情里可以查上次状态和同步时间 |
 
 图标：Claude Code 是启动画面里的像素小螃蟹，Codex 是白色的结，Codex App 的结右下角标着 APP，DSH 是一条蓝色小鲸鱼。
 
@@ -26,6 +27,24 @@ Antigravity 用 ✦ 表示。有聊天标题或项目时，第二行标出实际
 底部按账户实际提供的窗口显示订阅剩余，低于 25% 变橙。只返回每周窗口的 Codex 账户显示为 `Codex 7d …%`。Google 的两个窗口由 Gemini 模型组共享。[Antigravity 接入](ANTIGRAVITY.md)
 
 DSH 原版小鲸鱼有余额观测时，底部的 DS 金额展示其活动账户余额。[额度来源](QUOTA.md)
+
+## 同时看 Mac 和 Windows
+
+两台机器各运行一份鲸鱼。Codex Remote 和 Claude Code Remote Control 在运行会话的主机产生事件，鲸鱼从这台主机采集。两端通过一个双方可读写的专用目录交换加密快照，可用已有的私有同步目录或已挂载的文件共享。两端的目录路径可以不同。[Codex Remote](https://learn.chatgpt.com/docs/remote-connections) · [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control)
+
+1. 在两台机器的鲸鱼源码目录分别执行 `node scripts/peer-sessions.mjs identity`，各自取得一个以 `whale1.` 开头的公开配对码。私钥由各自的用户账户保存在本机。
+2. 在两台机器分别选定同一共享目录的本机路径。执行下方命令，把路径和配对码分别替换为这台机器上的目录和**另一台机器**的公开配对码。配置在运行中的鲸鱼自动生效。
+
+   ```text
+   node scripts/peer-sessions.mjs pair --folder "<本机上的共享目录>" --peer "<对方公开配对码>"
+   node scripts/peer-sessions.mjs status
+   ```
+
+3. 对于 Claude，在执行 Remote Control 的主机上配置鲸鱼 hooks。使用鲸鱼状态栏时执行 `node scripts/configure-claude-statusline.mjs install`。已使用自己的状态栏时执行 `node scripts/configure-claude-statusline.mjs install-hooks`。新事件会驱动任务状态。无交互状态栏的会话可读取 Claude 自己记录的聊天标题。
+
+两端的 `status` 都显示 `online` 且 `receivedAt` 随后推进，即已双向同步。浮窗显示例如 `本机 · 我的 Mac` 和 `Windows · 我的 PC`。快照包含 Codex、Claude 的会话标识、标题、项目简称、模型、状态、机器名和时间。底部额度仍对应眼前这台机器的账户。同步端每 3 秒检查一次变动，空闲时每 30 秒发送心跳，实际到达时间取决于共享目录的同步速度。上次快照超过 24 小时后，远程行退出列表。在线端发来的空列表会立即清除之前的行。
+
+在一台机器执行 `node scripts/peer-sessions.mjs disable` 可关闭该端的收发。再次配对可继续使用原公开码。
 
 ## 顺序与消失
 

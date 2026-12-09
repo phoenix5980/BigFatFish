@@ -13,7 +13,7 @@ function summarize(rows) {
     else if (row.state === 'stuck') counts.stuck += 1;
     else if (row.state === 'done') counts.done += 1;
     else if (row.state === 'failed' || row.state === 'aborted') counts.failed += 1;
-    else counts.idle += 1;
+    else if (row.state === 'idle') counts.idle += 1;
   }
   return counts;
 }
