@@ -124,6 +124,8 @@ if (Test-Path -LiteralPath $whaleStartup) {
     $whaleShortcut = $whaleShell.CreateShortcut($whaleStartup)
     if ($whaleShortcut.Arguments.Contains($whaleScript)) { Remove-Item -LiteralPath $whaleStartup }
 }
+& node.exe (Join-Path $PSScriptRoot 'manage-antigravity.mjs') auto $DataDir
+if ($LASTEXITCODE -ne 0) { throw 'Antigravity monitoring setup failed.' }
 if (!$NoStart) {
     Start-ScheduledTask -TaskName $whaleTaskName -ErrorAction Stop
     $whaleStarted = $false

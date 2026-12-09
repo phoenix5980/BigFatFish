@@ -127,7 +127,7 @@
         const value = account.windows.find(item => item.id === id);
         return !value ? null : value.reset ? { reset: true } : { usedPercent: value.usedPercent, remainingPercent: value.remainingPercent, resetsAt: value.resetsAt };
       };
-      return { ...empty, subscription: account.available ? { provider: account.provider === 'claude' ? 'Claude' : 'Codex', planType: account.plan,
+      return { ...empty, subscription: account.available ? { provider: account.name || (account.provider === 'claude' ? 'Claude' : 'Codex'), planType: account.plan,
         observedAt: account.observedAt, fiveHour: window('5h'), sevenDay: window('7d') } : null,
         status: account.available ? 'ok' : 'error', message: account.available ? '' : status(account) };
     }

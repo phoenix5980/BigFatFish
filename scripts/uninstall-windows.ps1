@@ -20,4 +20,8 @@ if (Test-Path -LiteralPath $whaleStartup) {
     $whaleShortcut = $whaleShell.CreateShortcut($whaleStartup)
     if ($whaleShortcut.Arguments.Contains((Join-Path $whaleRoot 'desktop\supervisor.ps1'))) { Remove-Item -LiteralPath $whaleStartup }
 }
+if (Test-Path -LiteralPath (Join-Path $DataDir 'antigravity\integration.json')) {
+    & node.exe (Join-Path $PSScriptRoot 'manage-antigravity.mjs') uninstall $DataDir
+    if ($LASTEXITCODE -ne 0) { throw 'Antigravity hooks could not be removed.' }
+}
 Write-Output 'Desktop service removed. Settings, resources and records are retained.'

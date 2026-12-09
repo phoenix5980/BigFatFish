@@ -1,5 +1,6 @@
 import { readClaudeSessions } from './claude-hooks.mjs';
 import { readDshSessions } from './dsh.mjs';
+import { antigravityRows } from './antigravity.mjs';
 import { agentRow } from './row.mjs';
 
 // The task window's list: one row per open Claude Code or Codex session.
@@ -78,6 +79,7 @@ export class AgentBoard {
       if (row) rows.push(row);
     }
     for (const row of this.dshRows(now).rows) if (!suppressed.has(row.sessionId)) rows.push(row);
+    rows.push(...antigravityRows(this.dataDir, now, this));
     for (const row of extra) rows.push(row);
     const shown = rows.filter(row => this.hidden.get(row.id) !== row.key);
     // The longest wait first among alerts, the newest first among the rest.
@@ -93,6 +95,7 @@ export class AgentBoard {
     const session = String(id).startsWith('claude:') && readClaudeSessions(this.dataDir, now).find(item => 'claude:' + item.sessionId === id);
     if (session) return this.claudeRow(session, now);
     if (String(id).startsWith('dsh:')) return this.dshRows(now).rows.find(item => item.id === id) || null;
+    if (String(id).startsWith('antigravity:')) return antigravityRows(this.dataDir, now, this).find(item => item.id === id) || null;
     return null;
   }
 

@@ -5,6 +5,7 @@ import { WINDOW_MINUTES, codexSnapshot, storedWindow } from './windows.mjs';
 import { balancePace, dailyAverage, limitPace, windowPace } from './pace.mjs';
 import { cleanAlertSettings, evaluateAlerts } from './alerts.mjs';
 import { apiRecords, subscriptionTurns } from './records.mjs';
+import { readDshBalance } from './dsh-balance.mjs';
 
 const STATE_FILE = 'quota-state.json';
 const ID = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -70,8 +71,9 @@ const DASHBOARDS = { codex: 'https://chatgpt.com/codex/settings/usage', claude: 
 // renders what the book says. billing() is the pet's chat billing once chat
 // runs; billing({ start: true }) starts chat for it.
 export class QuotaBook {
-  constructor({ whale, billing = () => null, now = Date.now }) {
-    this.whale = whale; this.billing = billing; this.now = now;
+  constructor({ whale, billing = () => null, google = null, dshHome = null, now = Date.now }) {
+    this.whale = whale; this.billing = billing; this.google = google; this.now = now;
+    this.dshHome = dshHome; this.dshBalance = readDshBalance(dshHome, now());
     this.dataDir = whale.config.dataDir; this.file = path.join(this.dataDir, STATE_FILE);
     this.balances = new Map(); this.refreshing = null;
     Object.assign(this, readState(this.file));
@@ -97,18 +99,21 @@ export class QuotaBook {
   // pet never has to ask.
   async refresh({ force = false } = {}) {
     if (this.refreshing) { await this.refreshing; if (!force) return; }
+    this.dshBalance = readDshBalance(this.dshHome, this.now());
     const { accounts } = this.apiAccounts();
-    this.refreshing = Promise.all(accounts.map(async account => {
+    const balances = accounts.map(async account => {
       let result;
       try { result = await this.whale.getBalance({ context: account.context, force }); }
       catch { result = { ok: false, error: '额度查询失败' }; }
       this.balances.set(account.id, result);
-    })).finally(() => { this.refreshing = null; });
+    });
+    this.refreshing = Promise.all([...balances, this.google?.refresh(force)]).finally(() => { this.refreshing = null; });
     return this.refreshing;
   }
   // Queries any account not queried yet, so a first read has something to show.
   async fill() {
     if (this.apiAccounts().accounts.some(account => !this.balances.has(account.id))) await this.refresh();
+    else await this.google?.refresh();
   }
   // Queries one account again now, as when you ask for it.
   async query(id) {
@@ -165,6 +170,16 @@ export class QuotaBook {
       uses: [provider], available: windows.some(window => !window.reset), windows, observedAt: iso(snapshot?.observedAt),
       lastActiveAt: iso(this.activity[provider]) };
   }
+  googleAccount() {
+    const quota = this.google.view();
+    const windows = [];
+    for (const [key, id] of [['fiveHour', '5h'], ['sevenDay', '7d']]) {
+      if (quota[key]) windows.push({ ...quota[key], id, label: id });
+    }
+    return { id: 'antigravity', type: 'subscription', provider: 'antigravity', name: 'Google Gemini',
+      uses: ['antigravity'], available: quota.available, windows, observedAt: quota.observedAt,
+      lastActiveAt: iso(this.activity.antigravity), error: quota.error };
+  }
   // What an API account spent: today, the last seven days, and the daily
   // average of the last seven full days. The service's own daily record wins
   // over what the pet observed; for the pet's account its chat billing fills
@@ -209,6 +224,8 @@ export class QuotaBook {
     this.observe(now, accounts);
     const list = [this.subscriptionAccount('codex', codexSnapshot(this.whale.subscriptionRateLimitsCache), now),
       this.subscriptionAccount('claude', readClaudeSnapshot(this.dataDir, now), now),
+      ...(this.google ? [this.googleAccount()] : []),
+      ...(this.dshBalance ? [this.dshBalance] : []),
       ...accounts.map(account => this.apiAccount(account, now)),
       ...broken.map(item => ({ id: item.id, type: 'api', provider: 'api', name: item.name, host: item.host || '', uses: item.uses, available: false,
         windows: [], balance: null, spend: null, pace: null, observedAt: null, stale: false, error: item.error, lastActiveAt: iso(this.activity[item.id]) }))];
@@ -254,6 +271,8 @@ export class QuotaBook {
   dashboardUrl() {
     const snapshot = this.snapshot(), id = snapshot.current;
     if (DASHBOARDS[id]) return DASHBOARDS[id];
+    if (id === 'dsh-balance') return 'https://platform.deepseek.com/usage';
+    if (id === 'antigravity') return '';
     const account = this.apiAccounts().accounts.find(item => item.id === id) || this.apiAccounts().accounts[0];
     return account?.context.dashboardUrl || '';
   }

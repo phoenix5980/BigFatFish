@@ -10,6 +10,7 @@ import { createDispatcher } from '../runtime/dispatcher.mjs';
 import { bridgeRequest, startBridge } from '../runtime/bridge.mjs';
 import { claudeIntegrationStatus } from '../runtime/claude-integration.mjs';
 import { CLAUDE_TRACKED_EVENTS } from '../runtime/agents/claude-hooks.mjs';
+import { referencesHook } from '../runtime/agents/hook-command.mjs';
 
 const sample = now => ({ session_id: 'private-session', transcript_path: '/private/chat.jsonl',
   model: { display_name: 'Sonnet' }, rate_limits: {
@@ -117,10 +118,10 @@ test('installer preserves unrelated settings, rejects another status line and re
   assert.equal(configureClaudeStatusline('install', { claudeHome, dataDir: '/tmp/whale data' }), 'installed');
   const installed = JSON.parse(fs.readFileSync(file));
   assert.equal(installed.theme, 'dark');
-  assert.match(installed.statusLine.command, /claude-statusline\.mjs/);
+  assert.ok(referencesHook(installed.statusLine.command, path.resolve('scripts/claude-statusline.mjs')));
   assert.equal(installed.hooks.Stop.length, 2);
   assert.equal(installed.hooks.Stop[0].hooks[0].command, 'other-script');
-  for (const event of CLAUDE_TRACKED_EVENTS) assert.match(installed.hooks[event].at(-1).hooks[0].command, /claude-hook\.mjs/, event);
+  for (const event of CLAUDE_TRACKED_EVENTS) assert.ok(referencesHook(installed.hooks[event].at(-1).hooks[0].command, path.resolve('scripts/claude-hook.mjs')), event);
   assert.deepEqual(claudeIntegrationStatus({ claudeHome }), { installed: true, statusLine: 'pet', stop: true, tracking: true });
   assert.equal(configureClaudeStatusline('install', { claudeHome, dataDir: '/tmp/whale data' }), 'already-installed');
   assert.equal(configureClaudeStatusline('uninstall', { claudeHome }), 'uninstalled');
@@ -137,8 +138,21 @@ test('an install from before the task window is reported as outdated and updated
   assert.equal(configureClaudeStatusline('install', { claudeHome, nodePath: '/usr/bin/node' }), 'installed');
   const upgraded = JSON.parse(fs.readFileSync(file));
   assert.equal(upgraded.hooks.Stop.length, 1, 'the old Stop hook is replaced, not doubled');
-  assert.match(upgraded.hooks.Stop[0].hooks[0].command, /claude-hook\.mjs/);
+  assert.ok(referencesHook(upgraded.hooks.Stop[0].hooks[0].command, path.resolve('scripts/claude-hook.mjs')));
   assert.equal(claudeIntegrationStatus({ claudeHome }).tracking, true);
   assert.equal(configureClaudeStatusline('uninstall', { claudeHome }), 'uninstalled');
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), {});
+});
+
+test('Claude recognizes and removes its Windows status line and hooks', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-claude-win-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const options = { claudeHome: dir, dataDir: path.join(dir, "Robert's 账户"), platform: 'win32' };
+  assert.equal(configureClaudeStatusline('install', options), 'installed');
+  const command = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'))).statusLine.command;
+  assert.ok(command.startsWith('powershell.exe '));
+  assert.ok(Buffer.from(command.split(' ').at(-1), 'base64').toString('utf16le').includes("Robert''s 账户"));
+  assert.equal(claudeIntegrationStatus(options).tracking, true);
+  assert.equal(configureClaudeStatusline('install', options), 'already-installed');
+  assert.equal(configureClaudeStatusline('uninstall', options), 'uninstalled');
 });

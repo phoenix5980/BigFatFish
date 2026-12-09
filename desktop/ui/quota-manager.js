@@ -115,6 +115,12 @@ export function createQuotaManager({ dialog, request, money, presentation, toast
       [install('接入 Claude Code', 'primary', '已接入，Claude Code 下次刷新状态栏时开始显示额度')];
     if (outdated) actions.unshift(install('更新接入', 'primary', '已更新，Claude Code 会话下次发消息或回复完成时出现在任务小窗里'));
     section.append(subscriptionCard('claude', 'Claude 订阅', [...claudeLines, line([connected, updated(claude)].filter(Boolean).join(' · '), !integration.installed || outdated)], actions));
+    const google = quotaOf('antigravity');
+    if (google) {
+      const refresh = button('立即刷新', 'quiet', async () => { await request('/api/quotas?refresh=antigravity'); await changed(); });
+      section.append(subscriptionCard(google.id, 'Google Gemini 订阅', [...quotaLines(google),
+        line(['Antigravity 的 Gemini 模型组共享额度', updated(google)].filter(Boolean).join(' · '))], [refresh]));
+    }
     return section;
   }
 
@@ -232,7 +238,10 @@ export function createQuotaManager({ dialog, request, money, presentation, toast
   function renderAccounts() {
     const section = element('section', 'quota-section'), visible = accounts.accounts.filter(account => !account.hidden), hidden = accounts.accounts.filter(account => account.hidden);
     section.append(element('h3', '', 'API 账户'));
-    if (!visible.length) section.append(line('还没有 API 账户。Codex 配置里的 provider 会自动出现；也可以手动添加。'));
+    const dsh = quotaOf('dsh-balance');
+    if (dsh) section.append(subscriptionCard(dsh.id, dsh.name, [...quotaLines(dsh),
+      line('来自 DSH 小鲸鱼 · ' + new Date(dsh.observedAt).toLocaleString())], []));
+    if (!visible.length && !dsh) section.append(line('还没有 API 账户。Codex 配置里的 provider 会自动出现；也可以手动添加。'));
     section.append(...visible.map(apiCard));
     section.append(adding ? addForm() : button('添加 API 账户', 'quiet quota-add-button', () => { adding = true; editing = ''; render(); }));
     if (hidden.length) {

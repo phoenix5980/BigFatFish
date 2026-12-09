@@ -985,7 +985,7 @@
       agentsToggle.type = 'checkbox';
       agentsToggle.className = 'dshwv-check';
       agentsToggle.checked = agentsApi.enabled();
-      agentsToggle.title = '常驻的小窗：每个 Claude Code 和 Codex 会话一行，点一行跳到它的 Ghostty 标签';
+      agentsToggle.title = '显示 Codex、Antigravity、Claude Code 和 DSH 的会话状态与可用额度';
       agentsToggle.addEventListener('change', function () { agentsApi.setEnabled(agentsToggle.checked); });
       window.addEventListener('whale-agents', function (e) { agentsToggle.checked = !!e.detail.on; });
       var rowAgents = menuRow();

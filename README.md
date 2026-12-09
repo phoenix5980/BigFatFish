@@ -1,6 +1,10 @@
 # 大肥鱼 BigFatFish
 
-一只常驻桌面的宠物，帮你盯着同时在用的几个 AI 编程工具：Codex 和 Claude Code 的订阅额度、API 余额，以及每个会话现在在做什么；它自己也能以角色人设陪你聊天、管番茄钟。支持 macOS，Windows 适配进行中。
+一只常驻桌面的宠物，可以同时看 Codex、Antigravity（包括 Gemini 4 Neon）、Claude Code 和 DSH 的任务状态，还能查看订阅额度和 API 余额。它也能以角色人设陪你聊天、管番茄钟。macOS 和 Windows 都有安装入口。
+
+本分支新增 Antigravity 任务与 Google Gemini 订阅额度。任务小窗显示模型名、项目和状态，底部显示 Gemini 模型组共享的 5 小时与每周剩余比例。安装、数据来源和手动刷新见 [Antigravity 接入](docs/ANTIGRAVITY.md)。
+
+DSH 已有原版小鲸鱼时，任务小窗还能显示它记录的 DeepSeek 余额。Claude Code 的任务与 Pro/Max 订阅窗口可通过「额度管理 → 接入 Claude Code」启用。[额度来源](docs/QUOTA.md) · [Claude Code 接入](docs/CLAUDE-USAGE.md)
 
 ## 基于谁开发
 
@@ -38,7 +42,7 @@
 
 **安全说明**：挂件从本机 Codex 配置、指定环境变量或系统安全存储（macOS Keychain / Windows DPAPI）读取密钥；本地解析配置但不会返回或记录原始 `config.toml` / `auth.json` 内容。密钥只会发送给用户配置的 API provider；挂件还会访问公开汇率接口。角色会话把用户输入、角色人设及会话上下文发送给配置的聊天接口；启用主动闲聊后，也可能在设定时段内发送最近保留的聊天记录。不会发送 Codex 聊天内容或读取用户当前桌面活动。
 
-挂件统一管理四类额度：Codex 订阅、Claude 订阅、Codex 用的 API 账户（例如中转站），以及大肥鱼自己说话用的账户（默认 DeepSeek）。角色下方显示**当前额度**，也就是最近有活动的那个账户，点 ▾ 可以看全部；密钥只在“额度管理”里填写，留在本机，界面不回显。口径与规则见 [额度管理](docs/QUOTA.md)。
+挂件统一管理 Codex、Claude 和已接入的 Google Gemini 订阅，以及 Codex 和大肥鱼使用的 API 账户。角色下方显示**当前额度**，也就是最近有活动的那个账户，点 ▾ 可以看全部；密钥只在“额度管理”里填写，留在本机，界面不回显。口径与规则见 [额度管理](docs/QUOTA.md)。
 
 ## 使用
 

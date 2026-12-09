@@ -37,6 +37,7 @@
 /* Tool icons: Claude Code's pixel crab, the Codex knot, APP for the Codex app. */
 .agents-tool { position: relative; flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; }
 .agents-tool svg { display: block; }
+.agents-tool.antigravity { color: #4254b1; background: #e9edff; font-size: 15px; }
 .agents-tool.claude { background: #f6eee6; box-shadow: inset 0 0 0 1px rgba(217, 119, 87, .28); }
 .agents-tool.claude svg { width: 18px; height: 10px; }
 .agents-tool.codex { background: #0d0d0d; }
@@ -62,6 +63,9 @@
 .agents-row.agents-gone { height: 0; overflow: hidden; pointer-events: none; transition: transform .2s ease, opacity .2s ease, height .16s ease .16s; }
 .agents-row:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 .agents-proj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.agents-row.agents-google-row { height: 36px; grid-template-columns: 9px 22px minmax(0, 1fr) auto; }
+.agents-google-row .agents-proj > * { display: block; overflow: hidden; text-overflow: ellipsis; }
+.agents-google-row .agents-proj small { color: var(--ink-3); font-weight: 500; }
 .agents-state { font-size: 11px; font-weight: 700; white-space: nowrap; }
 .agents-state.green { color: var(--ink-3); font-weight: 600; }
 .agents-state.yellow { color: var(--warn-text); }
@@ -79,6 +83,7 @@
 
 /* The quota left on both subscriptions. */
 .agents-foot { display: flex; align-items: center; gap: 10px; margin-top: 4px; padding: 6px 8px 2px; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.agents-foot { flex-wrap: wrap; row-gap: 3px; }
 .agents-foot:empty { display: none; }
 .agents-quota { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .agents-foot .agents-tool { width: 16px; height: 16px; border-radius: 4px; }

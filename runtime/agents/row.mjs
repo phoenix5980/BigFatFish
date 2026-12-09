@@ -13,6 +13,7 @@ export function agentRow({ contextPercent = null, ...fields }) {
   const percent = contextPercent ?? (fields.tokens && fields.contextWindow ? fields.tokens / fields.contextWindow * 100 : null);
   const cwd = typeof fields.cwd === 'string' ? fields.cwd : '';
   const place = HOME && (cwd === HOME || cwd.startsWith(HOME + path.sep)) ? '~' + cwd.slice(HOME.length) : cwd;
-  return { ...fields, name: path.basename(cwd) || '未知项目', place, color: COLOR[fields.state],
+  const paths = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd) ? path.win32 : path;
+  return { ...fields, name: paths.basename(cwd) || '未知项目', place, color: COLOR[fields.state],
     contextPercent: percent === null ? null : Math.min(100, Math.round(percent * 10) / 10) };
 }

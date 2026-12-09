@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { DATA_HOME, ROOT } from '../runtime/paths.mjs';
 import { installApprovalHook } from './manage-approval-hook.mjs';
+import { configureAntigravity } from './manage-antigravity.mjs';
 
 if (process.platform !== 'darwin') {
   process.stderr.write('This installer is only for macOS.\n');
@@ -150,6 +151,7 @@ fs.writeFileSync(path.join(DATA_HOME, 'follow-install.json'), JSON.stringify({
 
 try { fs.unlinkSync(path.join(DATA_HOME, 'pause-until-host-exit.json')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 try { fs.unlinkSync(path.join(DATA_HOME, 'supervisor-state.json')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+configureAntigravity('auto', { nodePath });
 await reloadLaunchAgent();
 
 let verified = false;

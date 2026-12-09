@@ -5,7 +5,7 @@ import { MemoryStore } from './memory.mjs';
 // come from the same board the always-on task window uses, so both surfaces
 // agree; this service adds the summary counts and the workbench settings.
 function summarize(rows) {
-  const counts = { total: rows.length, running: 0, waiting: 0, stuck: 0, done: 0, failed: 0, idle: 0, byTool: { codex: 0, dsh: 0, claude: 0 } };
+  const counts = { total: rows.length, running: 0, waiting: 0, stuck: 0, done: 0, failed: 0, idle: 0, byTool: { codex: 0, dsh: 0, claude: 0, antigravity: 0 } };
   for (const row of rows) {
     if (row.tool && Object.hasOwn(counts.byTool, row.tool)) counts.byTool[row.tool] += 1;
     if (row.state === 'running') counts.running += 1;

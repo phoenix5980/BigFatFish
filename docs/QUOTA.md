@@ -2,18 +2,22 @@
 
 大肥鱼要看的额度都是**额度账户**，由后台的额度簿（`runtime/quota/book.mjs`）统一汇总。挂件下方的进度条、▾ 展开的全部额度、额度管理窗口和 MCP 工具都只读额度簿的结果，自己不判断该显示什么。决定见 [ADR 0002](adr/0002-one-quota-book.md)。
 
-## 四类额度
+## 额度来源
 
 | 账户 | 数据从哪来 | 显示 |
 | --- | --- | --- |
 | Codex 订阅 | 本机 Codex 会话记录里的 `rate_limits` 快照（只读窗口、已用比例和重置时间） | 5 小时、7 天剩余 |
 | Claude 订阅 | Claude Code 状态栏推送，见 [Claude 订阅额度接入](CLAUDE-USAGE.md) | 5 小时、7 天剩余 |
+| Google Gemini 订阅 | Antigravity CLI 的 `agy usage --json`，见 [Antigravity 接入](ANTIGRAVITY.md) | Gemini 模型组共享的 5 小时、每周剩余 |
 | Codex 用的 API 账户，例如中转站 | 账户的余额接口或查询链接 | 额度上限与剩余、余额、今日消费 |
 | 大肥鱼账户，默认 DeepSeek 官方 | DeepSeek 余额接口与会话计费 | 余额、按会话估算的消费 |
+| DeepSeek（DSH） | 本机 DSH 原版小鲸鱼写入的余额账本 | 当前账本的余额、原币种和采样时间 |
+
+DSH 已安装原版小鲸鱼时，BigFatFish 会从 DSH 数据目录的 `.dshw-usage.json` 读取活动账户的最近一次观测。本机验证的原版小鲸鱼版本为 0.4.2，账本结构为 v1。任务小窗底部、工作台和额度管理都能看到余额。超过十分钟没有新观测时标记为上次读数。这个接入只读取余额账本，适合已经在 DSH 配好 DeepSeek 的用户。
 
 ## 额度账户
 
-- **订阅账户**：Codex、Claude。有快照就有数据，没有时显示“等下次运行或回复后更新”。
+- **订阅账户**：Codex、Claude 和已接入的 Google Gemini。窗口过期后等待新的额度快照。Google 查询失败时在额度管理中显示原因。
 - **API 账户**：一个地址加一个密钥。同地址同密钥只算一个账户，余额只查一次。账户保存在 `quota-accounts.json`：名称、地址、密钥放在哪（钥匙串里的引用、环境变量名，或沿用 Codex 配置里的密钥）、哪些 Codex provider 用它、余额怎么查、币种、每个模型每百万 token 的价格、是否隐藏，以及账本 id。文件里没有密钥。
 - 一个 Codex provider 只属于一个账户。Codex 会话按日志里的 provider 名称归到账户；ChatGPT 登录的会话归 Codex 订阅，不会去查 OpenAI 的 API 余额。
 - Codex 文件夹里各个 `*.toml` 声明的 provider（有 `base_url` 的）会自动成为账户，不用填配置文件路径；读不到它的密钥时，账户卡片请你在额度管理里填写。

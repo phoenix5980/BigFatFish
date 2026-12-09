@@ -8,6 +8,7 @@ import { ConfigStore } from '../runtime/config.mjs';
 import { AccountStore, apiFingerprint } from '../runtime/quota/accounts.mjs';
 import { WhaleService } from '../runtime/service.mjs';
 import { createDispatcher } from '../runtime/dispatcher.mjs';
+import { referencesHook } from '../runtime/agents/hook-command.mjs';
 
 const relayKey = 'synthetic-relay-key', petKey = 'synthetic-deepseek-key', extraKey = 'synthetic-extra-key';
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -142,7 +143,8 @@ test('the manager adds, edits and queries accounts and connects Claude, and no k
   assert.equal((await call('/api/quota-settings', 'PUT', { monitorSessions: true })).body.monitorSessions, true);
   const connected = await call('/api/claude/integration', 'POST', { action: 'install' });
   assert.equal(connected.body.installed, true);
-  assert.match(fs.readFileSync(path.join(claudeHome, 'settings.json'), 'utf8'), /claude-statusline\.mjs/);
+  const statusLine = JSON.parse(fs.readFileSync(path.join(claudeHome, 'settings.json'), 'utf8')).statusLine;
+  assert.ok(referencesHook(statusLine.command, path.resolve('scripts/claude-statusline.mjs')));
   assert.equal((await call('/api/claude/integration', 'POST', { action: 'uninstall' })).body.installed, false);
   for (const response of [listed, added, edited, queried, await call('/api/quotas')]) assert.ok(!JSON.stringify(response.body).includes('synthetic-'), 'no key in a response');
 });

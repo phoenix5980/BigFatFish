@@ -12,6 +12,8 @@ import { MEDIA_POLICY } from '../lib/media-validation.mjs';
 import { ChatService } from './chat/service.mjs';
 import { claudeLastTurn, claudeSubscription } from './claude-usage.mjs';
 import { QuotaBook } from './quota/book.mjs';
+import { AntigravityQuota } from './quota/antigravity.mjs';
+import { modelLabel, recordAntigravity } from './agents/antigravity.mjs';
 import { claudeIntegrationStatus, configureClaudeStatusline } from './claude-integration.mjs';
 import { AgentBoard } from './agents/board.mjs';
 import { jumpTo } from './agents/jump.mjs';
@@ -45,13 +47,15 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
     taskRunner: () => runner, taskSummary: () => summary,
     ...(chatFetchImpl ? { fetchImpl: chatFetchImpl } : {}) });
   // Looking at quota never starts the chat service, and so never proactive chat.
-  const book = new QuotaBook({ whale, billing: ({ start = false } = {}) => start && !closing ? chatService().billing : chat?.billing });
+  const google = fs.existsSync(path.join(dataDir, 'antigravity', 'integration.json')) ? new AntigravityQuota() : null;
+  const book = new QuotaBook({ whale, google, dshHome, billing: ({ start = false } = {}) => start && !closing ? chatService().billing : chat?.billing });
   whale.onTurnEnd = turn => book.codexTurn(turn);
   whale.petUsedDuring = (context, from, to) => !!chat?.billing.usedBetween({ baseUrl: context.baseUrl, key: context.key }, from, to);
   // The task window: what each Claude Code, Codex and DSH session is doing.
   const agents = new AgentBoard({ dataDir, dshHome, ...agentOptions });
-  workbench = new WorkbenchService({ dataDir, agents,
-    limits: () => ({ claude: claudeSubscription(dataDir), codex: whale.subscriptionRateLimits() }) });
+  const limits = () => ({ claude: claudeSubscription(dataDir), codex: whale.subscriptionRateLimits(),
+    ...(google ? { antigravity: google.view() } : {}), ...(book.dshBalance ? { dsh: book.dshBalance } : {}) });
+  workbench = new WorkbenchService({ dataDir, agents, limits });
   runner = new TaskRunner({ dataDir, settings: workbench.settings, onNotice: notice => onWorkNotice(notice), ...runnerOptions });
   workbench.attachRunner(runner);
   agents.extraRows = () => runner.rows();
@@ -82,6 +86,15 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
       const bytes = body == null ? Buffer.alloc(0) : Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
       if (bytes.length > 32 * 1024 * 1024) return jsonResult(413, { ok: false, error: '导入文件过大' });
       const parsed = () => JSON.parse(bytes.toString('utf8') || '{}');
+      if (url.pathname === '/internal/antigravity-event' && method === 'POST') {
+        if (!google) return jsonResult(409, { ok: false });
+        const event = recordAntigravity(dataDir, parsed());
+        if (event && ['done', 'failed', 'aborted'].includes(event.state)) {
+          book.touch('antigravity', event.activeAt);
+          onWorkNotice({ task: { status: event.state, prompt: modelLabel(event.model) } });
+        }
+        return jsonResult(200, { ok: true });
+      }
       if (url.pathname.startsWith('/api/chat/')) {
         if (bytes.length > 128 * 1024) return jsonResult(413, { ok: false, error: '会话请求过大' });
         return chatService().dispatch(url, { method, body: bytes, signal });
@@ -89,6 +102,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
       if (url.pathname === '/api/status' && method === 'GET') return jsonResult(200, { ok: true, version: VERSION, buildVersion, transport: 'local-ipc', webpage: false, provider: codexProvider(), monitor: watcher?.status() || { watching: 0, activeTurns: 0 }, subscriptionRateLimits: whale.subscriptionRateLimits(), dataDir, ...statusInfo() });
       if (url.pathname === '/api/quotas' && method === 'GET') {
         if (url.searchParams.get('refresh') === '1') await book.refresh({ force: true });
+        else if (url.searchParams.get('refresh') === 'antigravity') await google?.refresh(true);
         else await book.fill();
         return jsonResult(200, book.snapshot());
       }
@@ -131,7 +145,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
         return jsonResult(405, { ok: false });
       }
       if (url.pathname === '/api/agents' && method === 'GET') return jsonResult(200, { ok: true, rows: agents.rows(), watching: !!watcher,
-        dsh: agents.dshStatus(), claude: claudeIntegrationStatus({ claudeHome }), limits: { claude: claudeSubscription(dataDir), codex: whale.subscriptionRateLimits() } });
+        dsh: agents.dshStatus(), claude: claudeIntegrationStatus({ claudeHome }), limits: limits() });
       if (url.pathname === '/api/workbench/tasks' && method === 'GET') return jsonResult(200, workbench.snapshot());
       if (url.pathname === '/api/workbench/tasks/draft' && method === 'POST') return change(() => workbench.createDraft(parsed()));
       if (url.pathname === '/api/workbench/tasks/start' && method === 'POST') return change(() => workbench.startDraft(parsed().draftId, { by: 'ui' }));
@@ -174,6 +188,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
         const id = parsed()?.id, row = typeof id === 'string' ? agents.find(id) : null;
         if (!row) return jsonResult(404, { ok: false, error: '这个会话已经不在了' });
         if (agentRoute[1] === 'hide') return jsonResult(200, { ok: agents.hide(id) });
+        if (row.tool === 'antigravity') return jsonResult(200, { ok: !!onOpenWorkbench(), target: 'workbench' });
         try {
           const result = await agentJump(row);
           return jsonResult(result.ok ? 200 : 400, result);

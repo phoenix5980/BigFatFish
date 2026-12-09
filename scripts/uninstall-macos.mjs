@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { DATA_HOME } from '../runtime/paths.mjs';
 import { uninstallApprovalHook } from './manage-approval-hook.mjs';
+import { configureAntigravity } from './manage-antigravity.mjs';
 
 if (process.platform !== 'darwin') {
   process.stderr.write('This uninstaller is only for macOS.\n');
@@ -42,4 +43,5 @@ if (loaded()) {
 spawnSync('/bin/launchctl', ['disable', service], { encoding: 'utf8' });
 try { fs.unlinkSync(plistPath); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 uninstallApprovalHook();
+configureAntigravity('uninstall');
 process.stdout.write('Desktop service was removed. Settings, resources and records were retained.\n');

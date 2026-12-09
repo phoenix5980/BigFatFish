@@ -9,7 +9,7 @@
   'use strict';
   const KEY = 'dshw-agents', POLL_MS = 2000, CARD_WIDTH = 268, CARD_DELAY = 300, SWIPE_PX = 90;
   const STATE_TEXT = { running: '处理中', done: '完成', question: '提问', permission: '要权限', stuck: '卡住', failed: '出错', aborted: '中断', idle: '空闲' };
-  const TOOL_NAME = { claude: 'Claude Code', codex: 'Codex CLI', dsh: 'DSH' };
+  const TOOL_NAME = { claude: 'Claude Code', codex: 'Codex CLI', dsh: 'DSH', antigravity: 'Antigravity' };
   const SVG = 'http://www.w3.org/2000/svg';
   // Claude Code's pixel crab (Clawd), each pixel one wide and two tall.
   const CRAB = '<g fill="#d97757"><rect x="3" y="0" width="12" height="2"/><rect x="3" y="2" width="2" height="2"/><rect x="6" y="2" width="6" height="2"/><rect x="13" y="2" width="2" height="2"/><rect x="1" y="4" width="16" height="2"/><rect x="3" y="6" width="12" height="2"/><rect x="4" y="8" width="1" height="2"/><rect x="6" y="8" width="1" height="2"/><rect x="11" y="8" width="1" height="2"/><rect x="13" y="8" width="1" height="2"/></g><g fill="#1d1b1a"><rect x="5" y="2" width="1" height="2"/><rect x="12" y="2" width="1" height="2"/></g>';
@@ -55,7 +55,9 @@
   const icon = name => svg(ICONS[name], '0 0 24 24', 'agents-ico');
   function toolIcon(row) {
     const holder = element('span', 'agents-tool ' + row.tool);
-    holder.append(row.tool === 'claude' ? svg(CRAB, '0 0 18 10') : row.tool === 'dsh' ? svg(DSH, '0 0 20 20') : svg(KNOT, '-12 -12 24 24'));
+    if (row.tool === 'antigravity') holder.textContent = '✦';
+    else holder.append(row.tool === 'claude' ? svg(CRAB, '0 0 18 10') : row.tool === 'dsh' ? svg(DSH, '0 0 20 20') : svg(KNOT, '-12 -12 24 24'));
+    holder.title = TOOL_NAME[row.tool] || row.tool;
     if (row.app) holder.append(element('span', 'agents-app', 'APP'));
     return holder;
   }
@@ -140,7 +142,7 @@
   // What the panel shows, to rebuild it only when that changes: the times are
   // shown to the minute.
   const showing = rows => JSON.stringify([settings, Math.floor(Date.now() / 60000), data?.limits, data?.claude,
-    rows.map(row => [row.id, row.state, row.since, row.tokens, row.contextPercent, row.name, row.app])]);
+    rows.map(row => [row.id, row.state, row.since, row.tokens, row.contextPercent, row.name, row.modelLabel, row.app])]);
   function render({ force = false } = {}) {
     if (!settings.on) { panel?.remove(); card?.remove(); panel = card = null; shownKey = ''; return; }
     if (pressed || dragging || swiping) { deferred = true; return; }
@@ -202,8 +204,13 @@
     button.type = 'button';
     button.dataset.id = row.id;
     button.setAttribute('aria-label', [row.name, toolName(row), stateSentence(row, now)].join('，'));
-    button.append(dot(row), toolIcon(row), element('span', 'agents-proj', row.name),
-      element('span', 'agents-state ' + row.color, stateText(row, now)), tokenCell(row));
+    const project = element('span', 'agents-proj', row.name);
+    if (row.tool === 'antigravity') {
+      button.classList.add('agents-google-row');
+      project.replaceChildren(element('b', '', row.modelLabel), element('small', '', row.name));
+    }
+    button.append(dot(row), toolIcon(row), project, element('span', 'agents-state ' + row.color, stateText(row, now)));
+    if (row.tool !== 'antigravity') button.append(tokenCell(row));
     button.addEventListener('click', () => jump(row.id));
     // The card opens once the pointer has moved onto the row and rests there.
     button.addEventListener('mousemove', () => {
@@ -286,7 +293,7 @@
     pill.setAttribute('aria-label', '展开任务小窗');
     for (const row of rows.slice(0, 8)) pill.append(dot(row));
     if (rows.length) pill.append(element('span', 'agents-pill-sep'));
-    for (const tool of ['claude', 'codex', 'dsh']) {
+    for (const tool of ['claude', 'codex', 'dsh', 'antigravity']) {
       const count = rows.filter(row => row.tool === tool).length;
       if (count) pill.append(toolIcon({ tool }), element('span', 'agents-pill-n', String(count)));
     }
@@ -297,7 +304,7 @@
   }
   function footer() {
     const foot = element('footer', 'agents-foot');
-    for (const tool of ['claude', 'codex']) {
+    for (const tool of ['claude', 'codex', 'antigravity']) {
       const limits = data?.limits?.[tool];
       if (!limits?.available) continue;
       const five = remaining(limits.fiveHour), week = remaining(limits.sevenDay);
@@ -309,9 +316,18 @@
       };
       const pieces = [...part('5h', five), ...(five !== null && week !== null ? [document.createTextNode(' · ')] : []), ...part('7d', week)];
       if (!pieces.length) continue;
+      text.append(({ claude: 'Claude', codex: 'Codex', antigravity: 'Gemini' })[tool] + ' ');
       text.append(...pieces);
-      quota.title = (tool === 'claude' ? 'Claude' : 'Codex') + ' 订阅剩余';
+      quota.title = TOOL_NAME[tool] + ' 订阅剩余';
       quota.append(toolIcon({ tool }), text);
+      foot.append(quota);
+    }
+    const dsh = data?.limits?.dsh;
+    if (dsh?.balance) {
+      const quota = element('span', 'agents-quota');
+      quota.title = 'DSH 小鲸鱼余额 · ' + new Date(dsh.observedAt).toLocaleString();
+      quota.append(toolIcon({ tool: 'dsh' }), document.createTextNode('DS ' + (dsh.stale ? '上次 ' : '') +
+        window.WhaleMoney.formatMoney(dsh.balance.amount, dsh.balance.currency)));
       foot.append(quota);
     }
     return foot;
@@ -328,7 +344,8 @@
     notice.append(update);
     return notice;
   }
-  const toolName = row => row.app ? 'Codex App' : TOOL_NAME[row.tool] || row.tool;
+  const toolName = row => row.tool === 'antigravity' ? [TOOL_NAME.antigravity, row.model].filter(Boolean).join(' · ')
+    : row.app ? 'Codex App' : TOOL_NAME[row.tool] || row.tool;
 
   function mark() {
     for (const node of panel?.querySelectorAll('.agents-row') || []) node.classList.toggle('agents-hover', node.dataset.id === hoverId);
@@ -351,7 +368,7 @@
     } else usage.append(element('span', '', '这个会话的用量还没统计到'));
     const acts = element('div', 'agents-acts'), go = element('button', 'primary');
     go.type = 'button';
-    go.append(icon('jump'), document.createTextNode(row.app ? '打开 Codex' : '跳过去'));
+    go.append(icon('jump'), document.createTextNode(row.tool === 'antigravity' ? '查看工作台' : row.app ? '打开 Codex' : '跳过去'));
     go.addEventListener('click', () => jump(row.id));
     acts.append(go, element('span', 'agents-hint', '左右滑动这一行可以移除'));
     card.replaceChildren(title, meta, say, usage, acts);

@@ -126,7 +126,7 @@ export class SummaryService {
     const stored = content && row.tool === 'dsh' && row.sessionId
       ? readDshDigest({ dshHome: this.dshHome, sessionId: row.sessionId, readContent: true }) : null;
     return {
-      tool: row.tool === 'dsh' ? 'DSH' : row.tool === 'claude' ? 'Claude Code' : 'Codex',
+      tool: ({ dsh: 'DSH', claude: 'Claude Code', antigravity: row.modelLabel || 'Antigravity' })[row.tool] || 'Codex',
       cwd: row.cwd || '', project: projectOf(row.cwd), state: row.state,
       duration: duration(row.since, this.now()), tokens: row.tokens || null,
       prompt: content ? clip(stored?.prompt || row.prompt, 2000) : '',

@@ -8,7 +8,7 @@ import { createChatClient } from '/chat-client.js';
   'use strict';
   const POLL_MS = 2000;
   const STATE = { running: '处理中', done: '完成', question: '提问', permission: '要权限', stuck: '卡住', failed: '出错', aborted: '中断', idle: '空闲' };
-  const TOOL = { codex: 'Codex', dsh: 'DSH', claude: 'Claude Code' };
+  const TOOL = { codex: 'Codex', dsh: 'DSH', claude: 'Claude Code', antigravity: 'Antigravity' };
   const $ = id => document.getElementById(id);
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -33,7 +33,10 @@ import { createChatClient } from '/chat-client.js';
   let chatTurns = [], chatConversationId = '', chatConversations = [], chatGenerating = false, chatActiveId = '';
 
   function color(row) { return row.color || 'gray'; }
-  function titleOf(row) { return row.title || row.name || '未命名任务'; }
+  function titleOf(row) {
+    if (row.tool === 'antigravity') return [row.modelLabel, row.cwd && row.name].filter(Boolean).join(' · ');
+    return row.title || row.name || '未命名任务';
+  }
   function taskStatusLabel(value) {
     return ({ draft: '草稿', queued: '排队', starting: '启动中', running: '进行中', stopping: '停止中',
       done: '完成', failed: '失败', timeout: '超时', aborted: '中断' }[value] || value || '');
@@ -171,6 +174,7 @@ import { createChatClient } from '/chat-client.js';
       'Codex ' + (tools.codex || 0),
       'DSH ' + (tools.dsh || 0),
       'Claude ' + (tools.claude || 0),
+      'Antigravity ' + (tools.antigravity || 0),
     ].join(' · ') + (dsh?.error ? ' · ' + dsh.error : dsh?.enabled === false ? ' · DSH 未启用' : '');
     if ($('wb-runner-info')) $('wb-runner-info').textContent = run || '空闲';
     if ($('wb-pet-status')) $('wb-pet-status').textContent = '监控 ' + (counts.total || 0) + ' 个任务' + (run ? ' · ' + run : '');
@@ -231,6 +235,13 @@ import { createChatClient } from '/chat-client.js';
       row.append(el('span', 'wb-limit-empty', '—'));
       return row;
     }
+    if (entry.balance) {
+      const amount = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: entry.balance.currency }).format(entry.balance.amount);
+      const value = el('b', 'wb-limit-window', (entry.stale ? '上次 ' : '') + amount);
+      value.title = new Date(entry.observedAt).toLocaleString();
+      row.append(value);
+      return row;
+    }
     for (const [key, name] of [['fiveHour', '5h'], ['sevenDay', '7d']]) {
       const window = entry[key];
       if (!window || !Number.isFinite(window.remainingPercent)) {
@@ -258,7 +269,8 @@ import { createChatClient } from '/chat-client.js';
     target.replaceChildren(
       limitRow('Codex', limits?.codex),
       limitRow('Claude', limits?.claude),
-      limitRow('DSH', null),
+      ...(limits?.antigravity ? [limitRow('Google Gemini', limits.antigravity)] : []),
+      limitRow('DSH', limits?.dsh),
     );
   }
 
@@ -576,6 +588,7 @@ import { createChatClient } from '/chat-client.js';
       { tool: 'codex', label: 'Codex' },
       { tool: 'dsh', label: 'DSH' },
       { tool: 'claude', label: 'Claude' },
+      { tool: 'antigravity', label: 'Antigravity' },
     ];
     const list = visibleRows();
     target.replaceChildren();
