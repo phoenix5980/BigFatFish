@@ -24,7 +24,7 @@
 
 Antigravity 用 ✦ 表示。有聊天标题或项目时，第二行标出实际模型，例如 Gemini 4 Neon (high)。点一行可打开工作台。安装后有新活动的会话会出现在这里，静默两小时后退出列表。
 
-底部按账户实际提供的窗口显示订阅剩余，低于 25% 变橙。Codex、Claude 和 Gemini 的 7 天窗口有重置时间时，百分比旁会显示例如「距重置 2天6小时」。不足一天时显示小时和分钟，鼠标悬停可看具体重置时间。Google 的两个窗口由 Gemini 模型组共享。[Antigravity 接入](ANTIGRAVITY.md)
+底部按账户实际提供的窗口显示订阅剩余，低于 25% 变橙。Codex、Claude 和 Gemini 的周额度百分比旁显示重置倒计时，例如 `21h29m` 或 `1d21h29m`。不足一分钟时显示 `<1m`，鼠标悬停可看具体重置时间。Google 的两个窗口由 Gemini 模型组共享。[Antigravity 接入](ANTIGRAVITY.md)
 
 DSH 原版小鲸鱼有余额观测时，底部的 DS 金额展示其活动账户余额。[额度来源](QUOTA.md)
 

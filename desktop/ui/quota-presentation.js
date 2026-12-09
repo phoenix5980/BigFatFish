@@ -19,9 +19,9 @@
     const left = end - now;
     if (!Number.isFinite(left) || left <= 0) return '';
     const minutes = Math.floor(left / 60000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
-    if (days) return '距重置 ' + days + '天' + (hours % 24 ? hours % 24 + '小时' : '');
-    if (hours) return '距重置 ' + hours + '小时' + (minutes % 60 ? minutes % 60 + '分' : '');
-    return minutes ? '距重置 ' + minutes + '分钟' : '距重置不足1分钟';
+    if (days) return `${days}d${hours % 24}h${minutes % 60}m`;
+    if (hours) return `${hours}h${minutes % 60}m`;
+    return minutes ? `${minutes}m` : '<1m';
   }
 
   // A moment as the pet says it: a time today, tomorrow, a weekday within the

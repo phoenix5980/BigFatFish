@@ -585,9 +585,9 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
       fiveHour: { usedPercent: 25, windowMinutes: 300, resetsAt: now + 3600000 },
       sevenDay: { usedPercent: 60, windowMinutes: 10080, resetsAt: now + 86400000 } };
     dispatcher.whale.updateSubscriptionRateLimits({ ...rateLimits, fiveHour: null,
-      sevenDay: { ...rateLimits.sevenDay, resetsAt: now + 3 * 86400000 + 6.5 * 3600000 } });
+      sevenDay: { ...rateLimits.sevenDay, resetsAt: now + 3 * 86400000 + 6.5 * 3600000 + 30000 } });
     await js('window.WhaleAgents.refresh()');
-    await until("[...document.querySelectorAll('.agents-quota')].some(el => el.textContent === 'Codex 7d 40% 距重置 3天6小时' && el.scrollWidth <= el.clientWidth)", 'a weekly-only Codex plan should show its percentage and reset countdown inside the task footer');
+    await until("[...document.querySelectorAll('.agents-quota')].some(el => el.textContent === 'Codex 7d 40% 3d6h30m' && el.scrollWidth <= el.clientWidth)", 'a weekly-only Codex plan should show its percentage and compact countdown inside the task footer');
     dispatcher.whale.updateSubscriptionRateLimits(rateLimits);
     dispatcher.whale.updateSubscriptionRateLimitContext({ observedAt: now, usesSubscription: true });
     // A Codex turn on the subscription makes it the account in use.
