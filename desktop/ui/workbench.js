@@ -1,4 +1,5 @@
 import { createChatClient } from '/chat-client.js';
+import '/quota-presentation.js';
 
 // The independent workbench window: a larger view of the Codex / DSH / Claude
 // tasks the task window shows, plus the workbench settings and a second view of
@@ -252,18 +253,20 @@ import { createChatClient } from '/chat-client.js';
       return row;
     }
     for (const [key, name] of [['fiveHour', '5h'], ['sevenDay', '7d']]) {
-      const window = entry[key];
-      if (!Number.isFinite(window?.remainingPercent)) continue;
+      const quota = entry[key];
+      if (!Number.isFinite(quota?.remainingPercent)) continue;
       const cell = el('span', 'wb-limit-window');
-      cell.title = name + ' · 剩余 ' + Math.round(window.remainingPercent) + '% · 重置 ' + (window.resetsAt || '未知');
+      cell.title = name + ' · 剩余 ' + Math.round(quota.remainingPercent) + '% · 重置 ' + (quota.resetsAt || '未知');
       cell.append(
         el('small', '', name),
         el('span', 'wb-limit-bar', ''),
-        el('b', '', Math.round(window.remainingPercent) + '%'),
+        el('b', '', Math.round(quota.remainingPercent) + '%'),
       );
+      const reset = key === 'sevenDay' && window.WhaleQuotaPresentation.resetCountdown(quota.resetsAt);
+      if (reset) cell.append(el('small', 'wb-limit-reset', reset));
       const bar = cell.querySelector('.wb-limit-bar');
-      bar.style.setProperty('--value', Math.max(0, Math.min(100, window.remainingPercent)) + '%');
-      if (window.remainingPercent < 25) bar.classList.add('low');
+      bar.style.setProperty('--value', Math.max(0, Math.min(100, quota.remainingPercent)) + '%');
+      if (quota.remainingPercent < 25) bar.classList.add('low');
       row.append(cell);
     }
     return row;

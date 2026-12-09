@@ -207,7 +207,7 @@
       parts.push(notice);
     }
     if (data?.claude?.installed && !data.claude.tracking) parts.push(claudeNotice());
-    parts.push(footer());
+    parts.push(footer(now));
     return parts;
   }
   function rowButton(row, now) {
@@ -318,7 +318,7 @@
     pill.addEventListener('pointerdown', startDrag);
     return [pill];
   }
-  function footer() {
+  function footer(now) {
     const foot = element('footer', 'agents-foot');
     for (const tool of ['claude', 'codex', 'antigravity']) {
       const limits = data?.limits?.[tool];
@@ -335,7 +335,14 @@
       text.append(({ claude: 'Claude', codex: 'Codex', antigravity: 'Gemini' })[tool] + ' ');
       text.append(...pieces);
       quota.title = TOOL_NAME[tool] + ' 订阅剩余';
-      quota.append(toolIcon({ tool }), text);
+      const details = element('span', 'agents-quota-details');
+      details.append(text);
+      const reset = week !== null && window.WhaleQuotaPresentation.resetCountdown(limits.sevenDay.resetsAt, now);
+      if (reset) {
+        details.append(' ', element('span', 'agents-quota-reset', reset));
+        quota.title += ' · 周额度重置于 ' + new Date(limits.sevenDay.resetsAt).toLocaleString('zh-CN');
+      }
+      quota.append(toolIcon({ tool }), details);
       foot.append(quota);
     }
     const dsh = data?.limits?.dsh;

@@ -49,10 +49,24 @@ test('moments read as a time today, tomorrow, a weekday this week, else a date',
   assert.equal(presentation.moment('not a time', now), '');
 });
 
+test('weekly resets count actual time remaining across midnight, short windows and an offset change', () => {
+  const start = Date.parse('2026-03-07T12:00:00-05:00');
+  const countdown = value => presentation.resetCountdown(value, start);
+  assert.equal(countdown(start + 7 * 86400000), '距重置 7天');
+  assert.equal(countdown('2026-03-09T14:30:00-04:00'), '距重置 2天1小时');
+  assert.equal(countdown(start + 86400000 - 1), '距重置 23小时59分');
+  assert.equal(countdown(start + 3600000), '距重置 1小时');
+  assert.equal(countdown(start + 17 * 60000), '距重置 17分钟');
+  assert.equal(countdown(start + 1), '距重置不足1分钟');
+  for (const value of [start, start - 1, null, undefined, '', 'invalid']) assert.equal(countdown(value), '');
+  const undated = { ...codex, windows: [{ id: '7d', label: '7d', remainingPercent: 100, resetsAt: null }] };
+  assert.deepEqual(plain(presentation.rows(undated, { now: start, formatMoney: money })), [{ label: '7d', percent: 100, level: 'ok', value: '100%', note: '' }]);
+});
+
 test('the overview lists what is left, when it resets and how long it lasts at this rate', () => {
   const options = { formatMoney: money, now };
   assert.deepEqual(plain(presentation.rows(codex, options)), [{ label: '5h', percent: null, level: 'ok', value: '已重置', note: '' },
-    { label: '7d', percent: 40, level: 'warn', value: '40%', note: '周五 10:00 重置' }]);
+    { label: '7d', percent: 40, level: 'warn', value: '40%', note: '距重置 4天7小时（周五 10:00）' }]);
   assert.equal(presentation.paceText(codex, options), '按这个速度，7d 额度约 周四 9:21 用完');
   assert.equal(presentation.paceText({ ...codex, windows: [{ ...codex.windows[1], pace: { projectedPercent: 80, exhaustAt: null } }] }, options), '按这个速度，重置前够用');
   assert.equal(presentation.paceText({ ...codex, windows: [{ ...codex.windows[1], pace: null }] }, options), '', 'too early in the window to tell');

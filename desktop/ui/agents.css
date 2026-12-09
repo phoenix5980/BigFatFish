@@ -93,7 +93,8 @@
 .agents-foot { display: flex; align-items: center; gap: 10px; margin-top: 4px; padding: 6px 8px 2px; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .agents-foot { flex-wrap: wrap; row-gap: 3px; }
 .agents-foot:empty { display: none; }
-.agents-quota { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.agents-quota { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; white-space: nowrap; }
+.agents-quota-details { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
 .agents-foot .agents-tool { width: 16px; height: 16px; border-radius: 4px; }
 .agents-foot .agents-tool.claude svg { width: 13px; height: 7px; }
 .agents-foot .agents-tool.codex svg { width: 11px; height: 11px; }

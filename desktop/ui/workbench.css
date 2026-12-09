@@ -325,6 +325,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .wb-limit-empty { color: var(--dim); font-size: 10px; }
 .wb-limit-window { display: grid; grid-template-columns: 18px minmax(0, 1fr) 30px; align-items: center; gap: 4px; color: var(--muted); font-size: 8.5px; }
 .wb-limit-window small { color: var(--dim); font-size: 8px; }
+.wb-limit-reset { grid-column: 1 / -1; text-align: right; }
 .wb-limit-window b { color: var(--ink-2); font-size: 8.5px; font-weight: 600; text-align: right; }
 .wb-limit-bar { height: 5px; border-radius: 3px; background: rgba(88, 130, 180, .18); position: relative; overflow: hidden; }
 .wb-limit-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--value, 0%); background: linear-gradient(90deg, var(--cyan), rgba(66, 245, 167, .85)); border-radius: inherit; }

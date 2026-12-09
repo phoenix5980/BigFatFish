@@ -66,14 +66,17 @@ export function createQuotaManager({ dialog, request, money, presentation, toast
     onChanged();
   }
 
-  function quotaLines(view, { today = true } = {}) {
-    if (!view) return [];
-    const options = { formatMoney: format, now: Date.now(), today };
+  function quotaLines(view, { today = true, empty } = {}) {
+    if (!view) return empty ? [line(empty)] : [];
     const texts = () => {
-      const lines = presentation.rows(view, options).map(row => row.label + ' ' + (/%$/.test(row.value) ? '剩余 ' : '') + row.value + (row.note ? ' · ' + row.note : ''));
-      const pace = presentation.paceText(view, options), status = presentation.status(view);
+      const options = { formatMoney: format, now: Date.now(), today };
+      const current = view.type === 'subscription' ? quotaOf(view.id) || view : view;
+      if (empty !== undefined && !current.available) return empty ? [empty] : [];
+      const lines = presentation.rows(current, options).map(row => row.label + ' ' + (/%$/.test(row.value) ? '剩余 ' : '') + row.value + (row.note ? ' · ' + row.note : ''));
+      const pace = presentation.paceText(current, options), status = presentation.status(current);
       return [...lines, ...(pace ? [pace] : []), ...(status ? [status] : [])];
     };
+    if (view.type === 'subscription') return [element('p', 'quota-line quota-window-lines', () => texts().join('\n'))];
     return texts().map((_, index) => line(() => texts()[index]));
   }
   function line(text, warn) { return element('p', 'quota-line' + (warn ? ' warn' : ''), text); }
@@ -103,10 +106,10 @@ export function createQuotaManager({ dialog, request, money, presentation, toast
     }, monitor));
     const toggle = element('label', 'check');
     toggle.append(monitor, document.createTextNode('读取本机 Codex 会话记录（只读用量与额度，不读对话内容）'));
-    const codexLines = codex?.available ? quotaLines(codex) : [line('还没有订阅额度：用 ChatGPT 登录的 Codex 运行一次后出现')];
+    const codexLines = quotaLines(codex, { empty: '还没有订阅额度：用 ChatGPT 登录的 Codex 运行一次后出现' });
     section.append(subscriptionCard('codex', codex ? presentation.title(codex) : 'Codex 订阅',
       [...codexLines, line(['来自本机 Codex 会话记录', updated(codex)].filter(Boolean).join(' · '))], [toggle]));
-    const claudeLines = claude?.available ? quotaLines(claude) : [];
+    const claudeLines = quotaLines(claude, { empty: '' });
     // An install from before the task window lacks the hooks that tell what each session is doing.
     const outdated = integration.installed && !integration.tracking;
     const connected = outdated ? '已接入 Claude Code，任务小窗需要更新接入' : integration.installed ? '已接入 Claude Code' : integration.statusLine === 'other' ? 'Claude Code 已有别的状态栏命令，未接入' : '未接入 Claude Code';
@@ -426,6 +429,11 @@ export function createQuotaManager({ dialog, request, money, presentation, toast
     if (next !== written) { written = next; money.refreshBindings(body); }
   });
   dialog.querySelector('[data-quota-close]').addEventListener('click', () => dialog.close());
+  window.addEventListener('whale-quotas', event => {
+    if (!dialog.open || !Array.isArray(event.detail?.accounts)) return;
+    quotas = event.detail;
+    money.refreshBindings(body);
+  });
   return Object.freeze({
     async open({ tab: page = 'accounts' } = {}) {
       editing = ''; adding = false; showError('');

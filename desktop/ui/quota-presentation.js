@@ -14,6 +14,16 @@
   const level = percent => percent < 20 ? 'low' : percent < 50 ? 'warn' : 'ok';
   const pad = value => String(value).padStart(2, '0');
 
+  function resetCountdown(resetsAt, now = Date.now()) {
+    const end = typeof resetsAt === 'number' ? resetsAt : Date.parse(resetsAt);
+    const left = end - now;
+    if (!Number.isFinite(left) || left <= 0) return '';
+    const minutes = Math.floor(left / 60000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+    if (days) return '距重置 ' + days + '天' + (hours % 24 ? hours % 24 + '小时' : '');
+    if (hours) return '距重置 ' + hours + '小时' + (minutes % 60 ? minutes % 60 + '分' : '');
+    return minutes ? '距重置 ' + minutes + '分钟' : '距重置不足1分钟';
+  }
+
   // A moment as the pet says it: a time today, tomorrow, a weekday within the
   // week, else a date.
   function moment(value, now) {
@@ -71,7 +81,10 @@
       if (window.reset) { result.push({ label: window.label, percent: null, level: 'ok', value: '已重置', note: '' }); continue; }
       const percent = clamp(window.remainingPercent);
       const value = finite(window.limit) ? '剩 ' + formatMoney(window.remaining, window.currency) + ' / ' + formatMoney(window.limit, window.currency) : Math.round(percent) + '%';
-      const notes = [window.resetsAt ? moment(window.resetsAt, now) + ' 重置' : '', window.safe ? '安全额度 ' + formatMoney(window.safe, window.currency) : ''];
+      const time = window.resetsAt && moment(window.resetsAt, now);
+      const countdown = account.type === 'subscription' && window.id === '7d' && resetCountdown(window.resetsAt, now);
+      const reset = countdown ? countdown + '（' + time + '）' : time && time + ' 重置';
+      const notes = [reset, window.safe ? '安全额度 ' + formatMoney(window.safe, window.currency) : ''];
       result.push({ label: window.label, percent, level: level(percent), value, note: notes.filter(Boolean).join(' · ') });
     }
     const balance = account.balance;
@@ -139,5 +152,5 @@
       todayUsage: account.spend && finite(account.spend.today) ? account.spend.today : null, unlimited: !!(balance && balance.unlimited),
       quota: window ? { used: window.used, limit: window.limit } : null, balanceFull: balance && balance.full || null };
   }
-  return Object.freeze({ moment, current, title, label, meters, rows, paceText, status, overview, bubbleState });
+  return Object.freeze({ moment, resetCountdown, current, title, label, meters, rows, paceText, status, overview, bubbleState });
 });
