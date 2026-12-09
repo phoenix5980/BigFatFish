@@ -167,7 +167,8 @@ else {
     let testOptions = {};
     const secretVault = new KeychainVault({ dataDir, safeStorage });
     if (fixture) { const { makeFixture } = await import(pathToFileURL(path.join(root, 'tests', 'desktop-fixture.mjs'))); testOptions = await makeFixture(dataDir, { secretVault }); }
-    dispatcher = createDispatcher({ dataDir, secretVault, dshHome: fixture ? null : (process.env.DSH_HOME || path.join(os.homedir(), '.dsh')), fetchImpl: (url, options) => net.fetch(url, options), onStop: pauseAndQuit, onShow: show,
+    dispatcher = createDispatcher({ dataDir, secretVault, claudeDesktopAppData: fixture ? null : app.getPath('appData'),
+      dshHome: fixture ? null : (process.env.DSH_HOME || path.join(os.homedir(), '.dsh')), fetchImpl: (url, options) => net.fetch(url, options), onStop: pauseAndQuit, onShow: show,
       onOpenWorkbench: id => { workbenchWindow?.show(id); return !!workbenchWindow; },
       onChatNotice: notice => { if (notice.kind === 'pomodoro') show(); },
       onWorkNotice: notice => {

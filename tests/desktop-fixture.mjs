@@ -240,6 +240,11 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     const displayed = await js(`[...document.querySelectorAll('.agents-row[data-id^="remote:"]')].map(r =>
       ['.agents-proj', '.agents-host', '.agents-state', '.agents-tok'].map(s => r.querySelector(s).textContent))`);
     assert.deepEqual(displayed, [['Windows Claude', 'Windows · Fixture-PC', '提问', ''], ['Windows Codex', 'Windows · Fixture-PC', '处理中', '']]);
+    assert.deepEqual(await js(`[...document.querySelectorAll('.agents-column')].map(c =>
+      [c.getAttribute('aria-label'), c.querySelectorAll('.agents-row').length, c.querySelectorAll('.agents-remote-row').length])`),
+    [['本机', 3, 0], ['Remote', 2, 2]]);
+    assert.equal(await js("document.querySelectorAll('.agents-column')[1].getBoundingClientRect().left >= document.querySelector('.agents-column').getBoundingClientRect().right - 1"), true);
+    assert.equal(await js("[...document.querySelectorAll('.agents-tool img')].every(img => img.complete && img.naturalWidth > 0)"), true);
     assert.equal(await js("[...document.querySelectorAll('.agents-row[data-id^=\"remote:\"] .agents-host')].every(el => el.scrollWidth <= el.clientWidth)"), true, 'the machine label should fit beneath the title and status');
     await capture('agents-peers', '.agents-mini');
     for (const tool of ['claude', 'codex']) {
@@ -297,6 +302,10 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     await until(`!${agentRows}.includes('fixture-swipe')`, 'a two-finger swipe did not remove the row');
     const point = await js("(() => { const r = document.querySelector('.agents-row').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()");
     setTestCursor(point);
+    // The transparent window enables native mouse input asynchronously when the cursor enters it.
+    for (let i = 0; !renderInfo().inputEnabled && i < 50; i++) await delay(20);
+    assert.ok(renderInfo().inputEnabled, 'task row should accept pointer input');
+    window.webContents.sendInputEvent({ type: 'mouseMove', x: point.x - 3, y: point.y });
     window.webContents.sendInputEvent({ type: 'mouseMove', ...point });
     await until("!document.querySelector('.agents-detail').hidden && document.querySelector('.agents-detail h4').textContent === 'whale-widget'", 'resting on a row did not show its card');
     assert.equal(await js("document.querySelectorAll('.agents-detail button').length"), 1, 'the card only goes to the session; removing is a swipe');

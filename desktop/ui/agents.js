@@ -8,16 +8,9 @@
 (() => {
   'use strict';
   const KEY = 'dshw-agents', POLL_MS = 2000, CARD_WIDTH = 268, CARD_DELAY = 300, SWIPE_PX = 90;
-  const STATE_TEXT = { running: '处理中', done: '完成', question: '提问', permission: '要权限', stuck: '卡住', failed: '出错', aborted: '中断', idle: '空闲' };
+  const STATE_TEXT = { running: '处理中', done: '完成', question: '提问', permission: '要权限', stuck: '卡住', failed: '出错', aborted: '中断', idle: '空闲', connected: '已连接', waiting: '待处理' };
   const TOOL_NAME = { claude: 'Claude Code', codex: 'Codex CLI', dsh: 'DSH', antigravity: 'Antigravity' };
   const SVG = 'http://www.w3.org/2000/svg';
-  // Claude Code's pixel crab (Clawd), each pixel one wide and two tall.
-  const CRAB = '<g fill="#d97757"><rect x="3" y="0" width="12" height="2"/><rect x="3" y="2" width="2" height="2"/><rect x="6" y="2" width="6" height="2"/><rect x="13" y="2" width="2" height="2"/><rect x="1" y="4" width="16" height="2"/><rect x="3" y="6" width="12" height="2"/><rect x="4" y="8" width="1" height="2"/><rect x="6" y="8" width="1" height="2"/><rect x="11" y="8" width="1" height="2"/><rect x="13" y="8" width="1" height="2"/></g><g fill="#1d1b1a"><rect x="5" y="2" width="1" height="2"/><rect x="12" y="2" width="1" height="2"/></g>';
-  // The white knot of ChatGPT and Codex, drawn as six turned strokes.
-  const KNOT = '<g fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">' +
-    [0, 60, 120, 180, 240, 300].map(turn => '<path d="M -4.2 -2.4 L -4.2 -6.4 A 4.6 4.6 0 0 1 4.4 -7.2 L 4.4 0.9" transform="rotate(' + turn + ')"/>').join('') + '</g>';
-  // DSH's mark: a small whale with a fin, in the blue of its app icon.
-  const DSH = '<g fill="none" stroke="#4d9bff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c2.8 0 3.4-5 7-5 3.2 0 5 2.4 5 5 0 2.8-2.4 4.6-5.6 4.6-3.4 0-5.4-1.8-5.4-4.6Z"/><path d="M14 7l4-2v6"/><circle cx="7.5" cy="10" r="1" fill="#4d9bff" stroke="none"/></g>';
   const ICONS = { pin: '<path d="M9 4h6l-1 6 4 4H6l4-4z"/><path d="M12 14v6"/>', fold: '<path d="M6 12h12"/>', jump: '<path d="M7 17L17 7M9 7h8v8"/>',
     workbench: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>' };
 
@@ -53,11 +46,14 @@
     return node;
   }
   const icon = name => svg(ICONS[name], '0 0 24 24', 'agents-ico');
-  function toolIcon(row) {
+  function toolIcon(row, brand = row.tool) {
     const holder = element('span', 'agents-tool ' + row.tool);
-    if (row.tool === 'antigravity') holder.textContent = '✦';
-    else holder.append(row.tool === 'claude' ? svg(CRAB, '0 0 18 10') : row.tool === 'dsh' ? svg(DSH, '0 0 20 20') : svg(KNOT, '-12 -12 24 24'));
-    holder.title = TOOL_NAME[row.tool] || row.tool;
+    const image = element('img');
+    image.src = '/assets/brand-' + brand + '.png';
+    image.alt = '';
+    image.draggable = false;
+    holder.append(image);
+    holder.title = ({ gemini: 'Gemini', deepseek: 'DeepSeek' })[brand] || TOOL_NAME[row.tool] || row.tool;
     if (row.app) holder.append(element('span', 'agents-app', 'APP'));
     return holder;
   }
@@ -95,12 +91,14 @@
     return Math.floor(minutes / 60) + ' 小时' + (minutes % 60 ? ' ' + minutes % 60 + ' 分钟' : '');
   }
   function stateText(row, now) {
-    if (row.state === 'unconfirmed') return '待同步';
+    if (row.state === 'unconfirmed') return row.remoteVia === 'claude-desktop' ? '上次' + STATE_TEXT[row.lastState] : '待同步';
     const label = STATE_TEXT[row.state] || '';
+    if (row.remoteVia === 'claude-desktop') return label;
     return ['running', 'stuck'].includes(row.state) && now - row.since >= 60000 ? label + ' ' + span(now - row.since) : label;
   }
   function stateSentence(row, now) {
     if (row.state === 'unconfirmed') return '待同步，上次状态为' + STATE_TEXT[row.lastState];
+    if (row.remoteVia === 'claude-desktop') return 'Claude 最近报告为' + STATE_TEXT[row.state];
     const held = words(now - row.since);
     return {
       running: '处理中，已经 ' + held,
@@ -158,7 +156,9 @@
     build();
     panel.classList.toggle('agents-folded', !!settings.folded);
     panel.classList.toggle('agents-follow', settings.mode === 'follow');
+    const offsets = Array.from(panel.querySelectorAll('.agents-rows'), list => list.scrollTop);
     panel.replaceChildren(...(settings.folded ? folded(rows) : unfolded(rows, now)));
+    panel.querySelectorAll('.agents-rows').forEach((list, index) => { list.scrollTop = offsets[index] || 0; });
     place();
     // The card stays only while the pointer is still on its row.
     const anchor = hoverId && !settings.folded ? panel.querySelector('.agents-row[data-id="' + CSS.escape(hoverId) + '"]') : null;
@@ -195,16 +195,25 @@
     openWorkbench.addEventListener('click', () => { window.whaleDesktop?.command?.('workbench'); });
     head.append(openWorkbench, pin, fold);
     head.addEventListener('pointerdown', startDrag);
-    const list = element('div', 'agents-rows');
-    for (const row of rows) list.append(rowButton(row, now));
-    const parts = [head, list];
-    if (!rows.length) parts.push(element('div', 'agents-empty', '没有打开的会话'));
     const peer = data?.remote;
-    if (peer && peer.state !== 'disabled' && (peer.state !== 'online' || !rows.some(row => row.source === 'remote'))) {
-      const message = peer.issue || ({ waiting: '等待对端首次同步', offline: '待同步', online: '暂无远程任务' })[peer.state];
+    const columns = element('div', 'agents-columns');
+    function column(title, items, empty) {
+      const group = element('section', 'agents-column'), list = element('div', 'agents-rows');
+      group.setAttribute('aria-label', title);
+      group.append(element('h4', 'agents-column-title', title), list);
+      for (const row of items) list.append(rowButton(row, now));
+      if (!items.length) list.append(element('div', 'agents-empty', empty));
+      columns.append(group);
+      return group;
+    }
+    column('本机', rows.filter(row => row.source !== 'remote'), '暂无本机会话');
+    const remote = column('Remote', rows.filter(row => row.source === 'remote'), '暂无远程会话');
+    const parts = [head, columns];
+    if (peer && !['disabled', 'online'].includes(peer.state)) {
+      const message = peer.issue || ({ waiting: '等待对端首次同步', offline: '待同步' })[peer.state];
       const notice = element('div', 'agents-notice', [peer.machineName, message].filter(Boolean).join(' · '));
       if (peer.receivedAt) notice.title = '上次同步 ' + new Date(peer.receivedAt).toLocaleString();
-      parts.push(notice);
+      remote.append(notice);
     }
     if (data?.claude?.installed && !data.claude.tracking) parts.push(claudeNotice());
     parts.push(footer(now));
@@ -332,9 +341,10 @@
       };
       const pieces = [...part('5h', five), ...(five !== null && week !== null ? [document.createTextNode(' · ')] : []), ...part('7d', week)];
       if (!pieces.length) continue;
-      text.append(({ claude: 'Claude', codex: 'Codex', antigravity: 'Gemini' })[tool] + ' ');
+      const product = ({ claude: 'Claude', codex: 'Codex', antigravity: 'Gemini' })[tool];
+      text.append(product + ' ');
       text.append(...pieces);
-      quota.title = TOOL_NAME[tool] + ' 订阅剩余';
+      quota.title = product + ' 订阅剩余';
       const details = element('span', 'agents-quota-details');
       details.append(text);
       const reset = week !== null && window.WhaleQuotaPresentation.resetCountdown(limits.sevenDay.resetsAt, now);
@@ -342,14 +352,14 @@
         details.append(' ', element('span', 'agents-quota-reset', reset));
         quota.title += ' · 周额度重置于 ' + new Date(limits.sevenDay.resetsAt).toLocaleString('zh-CN');
       }
-      quota.append(toolIcon({ tool }), details);
+      quota.append(toolIcon({ tool }, tool === 'antigravity' ? 'gemini' : tool), details);
       foot.append(quota);
     }
     const dsh = data?.limits?.dsh;
     if (dsh?.balance) {
       const quota = element('span', 'agents-quota');
-      quota.title = 'DSH 小鲸鱼余额 · ' + new Date(dsh.observedAt).toLocaleString();
-      quota.append(toolIcon({ tool: 'dsh' }), document.createTextNode('DS ' + (dsh.stale ? '上次 ' : '') +
+      quota.title = 'DeepSeek 活动账户余额 · ' + new Date(dsh.observedAt).toLocaleString();
+      quota.append(toolIcon({ tool: 'dsh' }, 'deepseek'), document.createTextNode('DeepSeek ' + (dsh.stale ? '上次 ' : '') +
         window.WhaleMoney.formatMoney(dsh.balance.amount, dsh.balance.currency)));
       foot.append(quota);
     }

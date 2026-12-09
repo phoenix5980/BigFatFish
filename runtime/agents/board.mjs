@@ -91,16 +91,26 @@ export class AgentBoard {
   }
 
   rows() {
-    const now = this.now(), all = this.localRows(now).concat(this.remote?.rows(now) || []);
+    const now = this.now(), local = this.localRows(now), all = local.concat(this.remoteRows(now, local));
     const shown = all.filter(row => this.hidden.get(row.id) !== row.key);
     // The longest wait first among alerts, the newest first among the rest.
     const alert = row => row.color === 'red' || row.color === 'yellow';
     return shown.sort((a, b) => RANK[a.color] - RANK[b.color] || (alert(a) ? a.since - b.since : (a.state === 'done') - (b.state === 'done') || b.since - a.since));
   }
 
+  remoteRows(now, local = []) {
+    const paired = this.remote?.rows(now) || [];
+    const sidebar = this.claudeDesktop?.rows(now) || [];
+    const known = new Set([...local, ...paired].filter(row => row.tool === 'claude' && row.state !== 'unconfirmed').map(row => row.sessionId));
+    const extra = sidebar.filter(row => !known.has(row.sessionId));
+    const fresh = new Set(extra.filter(row => row.state !== 'unconfirmed').map(row => row.sessionId));
+    return paired.filter(row => !(row.tool === 'claude' && row.state === 'unconfirmed' && fresh.has(row.sessionId))).concat(extra.filter(row =>
+      row.state !== 'unconfirmed' || !paired.some(p => p.tool === 'claude' && p.sessionId === row.sessionId)));
+  }
+
   find(id) {
     const now = this.now();
-    if (String(id).startsWith('remote:')) return this.remote?.rows(now).find(row => row.id === id) || null;
+    if (String(id).startsWith('remote:')) return this.remoteRows(now).find(row => row.id === id) || null;
     try { const extra = this.extraRows().find(row => row.id === id); if (extra) return this.dispatchedRow(extra, now); } catch {}
     const view = this.codex.get(String(id).replace(/^codex:/, ''));
     if (String(id).startsWith('codex:') && view) return this.codexRow(view, now);

@@ -19,6 +19,7 @@ import { AgentBoard } from './agents/board.mjs';
 import { jumpTo } from './agents/jump.mjs';
 import { WorkbenchService } from './workbench/service.mjs';
 import { PeerMonitor } from './agents/peer-monitor.mjs';
+import { ClaudeDesktopSessions } from './agents/claude-desktop.mjs';
 import { TaskRunner } from './workbench/runner.mjs';
 import { SummaryService } from './workbench/summary.mjs';
 
@@ -33,7 +34,7 @@ async function change(work) {
 }
 
 // Dispatch original resource handlers entirely in process; no HTTP listener exists.
-export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME, dshHome = null, service = null, secretVault = null, monitor = true, autoRefresh = true, fetchImpl, fxFetchImpl = fetchImpl, chatFetchImpl = fetchImpl, chatActivityOptions = {}, onStop = () => {}, onShow = () => {}, onChatNotice = () => {}, onWorkNotice = () => {}, onOpenWorkbench = () => false, statusInfo = () => ({}), agentJump = jumpTo, agentOptions = {}, runnerOptions = {} } = {}) {
+export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME, claudeDesktopAppData = null, dshHome = null, service = null, secretVault = null, monitor = true, autoRefresh = true, fetchImpl, fxFetchImpl = fetchImpl, chatFetchImpl = fetchImpl, chatActivityOptions = {}, onStop = () => {}, onShow = () => {}, onChatNotice = () => {}, onWorkNotice = () => {}, onOpenWorkbench = () => false, statusInfo = () => ({}), agentJump = jumpTo, agentOptions = {}, runnerOptions = {} } = {}) {
   fs.mkdirSync(dataDir, { recursive: true });
   migrateData(dataDir);
   const whale = service || new WhaleService({ dataDir, secretVault, ...(fetchImpl ? { fetchImpl } : {}) });
@@ -63,6 +64,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
   agents.suppressedSessions = () => runner.sessionIds();
   agents.remote = new PeerMonitor({ dataDir, localRows: now => agents.localRows(now, { peerOnly: true }) });
   agents.remote.start();
+  if (claudeDesktopAppData) agents.claudeDesktop = new ClaudeDesktopSessions(claudeDesktopAppData, dataDir);
   summary = new SummaryService({ dataDir, codexHome: whale.config.codexHome, dshHome: dshHome || path.join(os.homedir(), '.dsh'), agents, runner, settings: workbench.settings, chat: () => chatService() });
   const watcher = monitor ? new SessionMonitor(whale, { onSession: view => agents.codexSession(view) }) : null;
   watcher?.start();
@@ -260,6 +262,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
     closing = true; clearInterval(timer); agents.remote.close();
     closeJob = (async () => {
       const failures = [];
+      try { await agents.claudeDesktop?.close(); } catch (error) { failures.push(error); }
       try { await chat?.close(); } catch (error) { failures.push(error); }
       try { await fx.close(); } catch (error) { failures.push(error); }
       try { await watcher?.stop({ timeoutMs: 1200 }); } catch (error) { failures.push(error); }

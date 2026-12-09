@@ -4,7 +4,7 @@
 
 ## 每一行
 
-每行显示状态点、工具图标、会话名称、来源机器、任务状态和可用的本机会话用量。点远程行会在工作台打开这条会话的详情。
+任务小窗左栏「本机」显示当前机器上的会话，右栏「Remote」显示其他设备的会话，底部共用额度区。每行显示工具图标、会话名称、来源和状态。点远程行可查看工作台详情。鲸鱼菜单最上方的 **主题 → 深海夜光** 可以切换深色面板。
 
 在鲸鱼菜单的 **桌面 → 显示聊天标题** 可以切换会话名称。默认开启时，Codex、Claude、DSH 和 Gemini 优先显示聊天标题，缺少标题时显示项目名，两者都缺少时只显示模型名。关闭后从项目名开始显示。任务小窗、悬停详情和工作台共用这个设置，重启后会保留。
 
@@ -18,19 +18,29 @@
 | 灰 | 空闲 | 开着但没在做事：刚打开还没发消息，或完成已经半小时 |
 | 灰 | 待同步 | 远程机器两分钟没有发来新快照，详情里可以查上次状态和同步时间 |
 
-图标：Claude Code 是启动画面里的像素小螃蟹，Codex 是白色的结，Codex App 的结右下角标着 APP，DSH 是一条蓝色小鲸鱼。
+任务使用 Claude、Codex、Antigravity 和 DeepSeek Harness 的应用图标，Codex 桌面会话右下角带有 APP 标记。额度区使用对应产品的标识。
 
 右侧的 token 数是最近一次请求的上下文用量，超过上下文窗口的 80% 时变橙。会话刚开始、尚无 token 统计时，会显示该工具订阅的 5 小时剩余量。只有每周数据时显示 7 天剩余量，两者都缺少时留空。
 
-Antigravity 用 ✦ 表示。有聊天标题或项目时，第二行标出实际模型，例如 Gemini 4 Neon (high)。点一行可打开工作台。安装后有新活动的会话会出现在这里，静默两小时后退出列表。
+Antigravity 有聊天标题或项目时，第二行标出实际模型，例如 Gemini 4 Neon (high)。点一行可打开工作台。安装后有新活动的会话会出现在这里，静默两小时后退出列表。
 
 底部按账户实际提供的窗口显示订阅剩余，低于 25% 变橙。Codex、Claude 和 Gemini 的周额度百分比旁显示重置倒计时，例如 `21h29m` 或 `1d21h29m`。不足一分钟时显示 `<1m`，鼠标悬停可看具体重置时间。Google 的两个窗口由 Gemini 模型组共享。[Antigravity 接入](ANTIGRAVITY.md)
 
-DSH 原版小鲸鱼有余额观测时，底部的 DS 金额展示其活动账户余额。[额度来源](QUOTA.md)
+底部的 DeepSeek 金额来自 DSH 原版小鲸鱼的活动账户余额。[额度来源](QUOTA.md)
 
 ## 同时看 Mac 和 Windows
 
-两台机器各运行一份鲸鱼。Codex Remote 和 Claude Code Remote Control 在运行会话的主机产生事件，鲸鱼从这台主机采集。两端通过一个双方可读写的专用目录交换加密快照，可用已有的私有同步目录或已挂载的文件共享。两端的目录路径可以不同。[Codex Remote](https://learn.chatgpt.com/docs/remote-connections) · [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control)
+### Claude 桌面端可见的远程会话
+
+在本机的 Claude 桌面端打开 **Code**。鲸鱼每 5 秒检查 Claude 保存在本机的会话列表，把其中已连接的 Remote Control 会话放入右栏。Mac 可以直接看到在 Windows 上运行的聊天。断开或归档的聊天在列表更新后移除，能匹配本机 Claude 设备标识的会话由本机 hooks 采集。
+
+鲸鱼按 Claude 报告的状态显示「处理中」「待处理」「完成」或「空闲」。只有连接信息时显示「已连接」。列表超过两分钟未更新，状态变为「上次完成」等，详情可查 Claude 上次更新的时间。超过一天的记录退出列表。Claude 更新桌面缓存的节奏会影响显示时间。
+
+Claude 提供设备标识时，可用 `node scripts/peer-sessions.mjs claude-machines` 查看，再执行 `node scripts/peer-sessions.mjs name-claude-machine --machine <设备标识> --name "Windows PC"`。显示名称只保存在当前鲸鱼，通过设备标识匹配到该机器上的聊天。会话来源使用 Claude 桌面缓存的内部格式，版本变化可能影响识别。
+
+### 两台鲸鱼配对
+
+要直接收取执行主机上的 Codex 或 Claude hook 状态，两台机器各运行一份鲸鱼，通过双方可读写的专用目录交换加密快照。可用已有的私有同步目录或已挂载的文件共享，两端的目录路径可以不同。[Codex Remote](https://learn.chatgpt.com/docs/remote-connections) · [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control)
 
 1. 在两台机器的鲸鱼源码目录分别执行 `node scripts/peer-sessions.mjs identity`，各自取得一个以 `whale1.` 开头的公开配对码。私钥由各自的用户账户保存在本机。
 2. 在两台机器分别选定同一共享目录的本机路径。执行下方命令，把路径和配对码分别替换为这台机器上的目录和**另一台机器**的公开配对码。配置在运行中的鲸鱼自动生效。

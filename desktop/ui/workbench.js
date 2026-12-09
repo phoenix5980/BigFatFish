@@ -8,7 +8,7 @@ import '/quota-presentation.js';
 (() => {
   'use strict';
   const POLL_MS = 2000;
-  const STATE = { running: '处理中', done: '完成', question: '提问', permission: '要权限', stuck: '卡住', failed: '出错', aborted: '中断', idle: '空闲' };
+  const STATE = { running: '处理中', done: '完成', question: '提问', permission: '要权限', stuck: '卡住', failed: '出错', aborted: '中断', idle: '空闲', connected: '已连接', waiting: '待处理' };
   const TOOL = { codex: 'Codex', dsh: 'DSH', claude: 'Claude Code', antigravity: 'Antigravity' };
   const $ = id => document.getElementById(id);
   const el = (tag, className, text) => {
@@ -50,8 +50,9 @@ import '/quota-presentation.js';
       done: '完成', failed: '失败', timeout: '超时', aborted: '中断' }[value] || value || '');
   }
   function stateText(row) {
-    if (row.state === 'unconfirmed') return '待同步';
+    if (row.state === 'unconfirmed') return row.remoteVia === 'claude-desktop' ? '上次' + STATE[row.lastState] : '待同步';
     const label = STATE[row.state] || row.state || '';
+    if (row.remoteVia === 'claude-desktop') return label;
     if ((row.state === 'running' || row.state === 'stuck') && Number.isFinite(row.since)) {
       const minutes = Math.max(0, Math.floor((Date.now() - row.since) / 60000));
       if (minutes >= 1) return label + ' ' + (minutes < 60 ? minutes + ' 分钟' : Math.floor(minutes / 60) + ' 小时');
@@ -200,7 +201,7 @@ import '/quota-presentation.js';
     const buckets = Array.from({ length: 24 }, () => ({ tasks: 0, state: 'idle', row: null }));
     const rank = { idle: 0, done: 1, running: 2, waiting: 3, failed: 4 };
     for (const row of rows) {
-      if (row.state === 'unconfirmed') continue;
+      if (row.state === 'unconfirmed' || row.state === 'connected') continue;
       let begin = Number(row.startedAt ?? row.since ?? row.activeAt);
       if (!Number.isFinite(begin)) continue;
       const running = row.state === 'running' || row.state === 'stuck';
@@ -210,7 +211,7 @@ import '/quota-presentation.js';
       end = Math.max(begin + 60000, Math.min(endDay, end));
       if (end <= beginDay || begin >= endDay) continue;
       const state = ['failed', 'aborted', 'timeout'].includes(row.state) ? 'failed'
-        : row.state === 'question' || row.state === 'permission' ? 'waiting'
+        : ['question', 'permission', 'waiting'].includes(row.state) ? 'waiting'
           : running ? 'running' : 'done';
       const first = Math.max(0, Math.floor((begin - beginDay) / 3600000));
       const last = Math.min(23, Math.floor((end - beginDay - 1) / 3600000));
@@ -378,7 +379,7 @@ import '/quota-presentation.js';
   function stageFor(row) {
     if (row.state === 'done') return 3;
     if (['failed', 'aborted', 'timeout'].includes(row.state)) return 3;
-    if (row.state === 'question' || row.state === 'permission') return 2;
+    if (['question', 'permission', 'waiting'].includes(row.state)) return 2;
     if (row.state === 'running' || row.state === 'stuck') {
       const step = Number(row.step), steps = Number(row.steps);
       if (Number.isFinite(step) && Number.isFinite(steps) && steps > 0 && step / steps >= 0.8) return 2;
@@ -563,10 +564,11 @@ import '/quota-presentation.js';
     const columns = [
       { label: '排队', test: row => row.taskStatus === 'queued' },
       { label: '运行中', test: row => row.state === 'running' || row.state === 'stuck' },
-      { label: '等你处理', test: row => row.state === 'question' || row.state === 'permission' },
-      { label: '完成 / 结束', test: row => row.taskStatus !== 'queued' && !['running', 'stuck', 'question', 'permission', 'unconfirmed'].includes(row.state) },
+      { label: '等你处理', test: row => ['question', 'permission', 'waiting'].includes(row.state) },
+      { label: '完成 / 结束', test: row => row.taskStatus !== 'queued' && !['running', 'stuck', 'question', 'permission', 'waiting', 'connected', 'unconfirmed'].includes(row.state) },
     ];
     if (list.some(row => row.state === 'unconfirmed')) columns.push({ label: '待同步', test: row => row.state === 'unconfirmed' });
+    if (list.some(row => row.state === 'connected')) columns.push({ label: '已连接', test: row => row.state === 'connected' });
     target.replaceChildren();
     for (const column of columns) {
       const items = list.filter(column.test);
