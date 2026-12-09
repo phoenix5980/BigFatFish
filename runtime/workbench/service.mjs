@@ -50,8 +50,8 @@ export class WorkbenchService {
   task(id) {
     const dispatched = this.runner?.find?.(id);
     if (dispatched) {
-      const row = this.runner.rows().find(item => item.taskId === dispatched.id) || null;
-      return row ? { ok: true, row, task: this.runner.find(id) } : { ok: true, task: this.runner.find(id) };
+      const row = this.agents.find('task:' + dispatched.id) || this.runner.rows().find(item => item.taskId === dispatched.id);
+      return row ? { ok: true, row, task: dispatched } : { ok: true, task: dispatched };
     }
     const row = this.agents.find(id);
     return row ? { ok: true, row } : { ok: false, error: '这个任务已经不在了' };

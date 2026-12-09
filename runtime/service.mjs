@@ -106,10 +106,11 @@ export class WhaleService {
   }
   // The subscription quota while Codex last ran on the subscription. A window
   // that has reset is no longer shown; the next Codex token event refreshes it.
-  subscriptionRateLimits() {
+  subscriptionRateLimits({ includeInactive = false } = {}) {
     const snapshot = codexSnapshot(this.subscriptionRateLimitsCache);
     const context = safeSubscriptionRateLimitContext(this.subscriptionRateLimitContext);
-    const shown = snapshot && context?.usesSubscription && context.observedAt >= snapshot.observedAt ? publicCodexSnapshot(snapshot) : null;
+    const active = context?.usesSubscription && context.observedAt >= snapshot?.observedAt;
+    const shown = snapshot && (includeInactive || active) ? publicCodexSnapshot(snapshot) : null;
     return shown ? { ok: true, available: true, source: snapshot.source, ...shown } : { ok: true, available: false };
   }
   async getBalance({ force = false, context = null } = {}) {

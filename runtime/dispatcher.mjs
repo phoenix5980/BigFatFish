@@ -52,8 +52,8 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = path.join(o
   whale.onTurnEnd = turn => book.codexTurn(turn);
   whale.petUsedDuring = (context, from, to) => !!chat?.billing.usedBetween({ baseUrl: context.baseUrl, key: context.key }, from, to);
   // The task window: what each Claude Code, Codex and DSH session is doing.
-  const agents = new AgentBoard({ dataDir, dshHome, ...agentOptions });
-  const limits = () => ({ claude: claudeSubscription(dataDir), codex: whale.subscriptionRateLimits(),
+  const agents = new AgentBoard({ dataDir, dshHome, codexHome: whale.config.codexHome, geminiHome: path.join(os.homedir(), '.gemini'), ...agentOptions });
+  const limits = () => ({ claude: claudeSubscription(dataDir), codex: whale.subscriptionRateLimits({ includeInactive: true }),
     ...(google ? { antigravity: google.view() } : {}), ...(book.dshBalance ? { dsh: book.dshBalance } : {}) });
   workbench = new WorkbenchService({ dataDir, agents, limits });
   runner = new TaskRunner({ dataDir, settings: workbench.settings, onNotice: notice => onWorkNotice(notice), ...runnerOptions });

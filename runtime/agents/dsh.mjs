@@ -84,9 +84,9 @@ function dshRow({ id, doc, mtime, now, stuckMs, keepDoneMs, staleMs, workspaceNa
 
   const turns = Array.isArray(rows.turnOutline?.val?.turns) ? rows.turnOutline.val.turns : [];
   const lastTurn = turns.at(-1) || null;
-  const title = text(rows.title?.val, 120) || text(lastTurn?.prompt, 80);
+  const title = text(rows.title?.val, 256);
   const lastTurnCount = Number(stats.lastTurn) || 0;
-  if (!title && !lastTurnCount && !questions.length && !running) return null;
+  if (!title && !lastTurn && !lastTurnCount && !questions.length && !running) return null;
 
   const cwd = typeof rows.workingDirectory?.val === 'string' ? rows.workingDirectory.val :
     typeof doc.record?.identity?.cwd === 'string' ? doc.record.identity.cwd : '';
@@ -99,7 +99,8 @@ function dshRow({ id, doc, mtime, now, stuckMs, keepDoneMs, staleMs, workspaceNa
 
   return agentRow({
     id: 'dsh:' + id, key: state + ':' + since, tool: 'dsh', app: false, sessionId: id, source: 'observed',
-    cwd, title, prompt, latest, state, since, activeAt: lastActivity, reason, step, steps,
+    cwd, title, modelLabel: text(rows.modelSelection?.val?.lastUsed?.model, 128) || text(rows.modelSelection?.val?.pending?.model, 128),
+    prompt, latest, state, since, activeAt: lastActivity, reason, step, steps,
     tokens, contextWindow, workspace: workspaceNames.get(id) || '',
   });
 }

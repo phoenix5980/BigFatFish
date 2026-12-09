@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { Worker } from 'node:worker_threads';
-import { codexSnapshot } from './quota/windows.mjs';
+import { codexSnapshot, WINDOW_MINUTES } from './quota/windows.mjs';
 
 const fields = ['input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens', 'reasoning_output_tokens'];
 const normalize = value => Object.fromEntries(fields.map(key => [key, Math.max(0, Number(value?.[key]) || 0)]));
@@ -16,14 +16,16 @@ const timestamp = value => typeof value === 'number' ? (value < 1e12 ? value * 1
 function rateWindow(value) {
   const rawUsed = value?.used_percent ?? value?.usedPercent;
   if (typeof rawUsed !== 'number' && (typeof rawUsed !== 'string' || !rawUsed.trim())) return null;
-  return { usedPercent: Math.max(0, Math.min(100, Number(rawUsed))), windowMinutes: Number(value?.window_minutes ?? value?.windowDurationMins),
+  return { usedPercent: Number(rawUsed), windowMinutes: Number(value?.window_minutes ?? value?.windowDurationMins),
     resetsAt: timestamp(value?.resets_at ?? value?.resetsAt) };
 }
 
 export function normalizeSubscriptionRateLimits(value, observedAt = Date.now()) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.limit_id !== 'codex') return null;
+  const windows = [rateWindow(value.primary), rateWindow(value.secondary)];
   return codexSnapshot({ observedAt: Number(observedAt), planType: value.plan_type,
-    fiveHour: rateWindow(value.primary), sevenDay: rateWindow(value.secondary) });
+    fiveHour: windows.find(window => window?.windowMinutes === WINDOW_MINUTES.fiveHour),
+    sevenDay: windows.find(window => window?.windowMinutes === WINDOW_MINUTES.sevenDay) });
 }
 
 export class SessionParser {
@@ -66,7 +68,7 @@ export class SessionParser {
     if (!this.identity) return;
     const { sessionId, cwd, app, isSubagent, parentThreadId } = this.identity;
     this.view ||= { sessionId, cwd, app, isSubagent, parentThreadId, state: null, since: null, startedAt: null, tokens: null, contextWindow: null, eventAt: 0, activeAt: 0 };
-    Object.assign(this.view, change);
+    Object.assign(this.view, { model: this.model }, change);
     if (Number.isFinite(at)) { this.view.eventAt = Math.max(this.view.eventAt, at); this.view.activeAt = Math.max(this.view.activeAt, at); }
     if (!this.priming) this.onSession({ ...this.view });
   }
@@ -82,7 +84,8 @@ export class SessionParser {
     if (d.type === 'session_meta') { this.identify(p); return; }
     if (d.type === 'turn_context') {
       if (typeof p.model === 'string' && !['__proto__', 'prototype', 'constructor'].includes(p.model)) this.model = p.model;
-      if (typeof p.cwd === 'string' && p.cwd && p.cwd !== (this.view?.cwd ?? this.identity?.cwd)) this.see({ cwd: p.cwd.slice(0, 4096) });
+      const cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd.slice(0, 4096) : this.view?.cwd ?? this.identity?.cwd;
+      if (this.model !== this.view?.model || cwd !== this.view?.cwd) this.see({ cwd });
       if (this.active && (!p.turn_id || p.turn_id === this.active.turnId)) {
         this.active.rootTurnId = p.root_turn_id || this.active.turnId;
         if (!this.priming) this.onUpdate({ ...this.active });
@@ -115,8 +118,7 @@ export class SessionParser {
       this.onRateLimitContext({ observedAt, usesSubscription: !!limits });
       if (limits) {
         if (this.active) this.active.subscriptionRateLimits = limits;
-        const key = JSON.stringify([limits.planType, limits.fiveHour.usedPercent, limits.fiveHour.resetsAt,
-          limits.sevenDay.usedPercent, limits.sevenDay.resetsAt]);
+        const key = JSON.stringify([limits.planType, limits.fiveHour, limits.sevenDay]);
         if (key !== this.rateLimitsKey) { this.rateLimitsKey = key; this.onRateLimits(limits); }
       }
       if (!p.info?.total_token_usage) return;

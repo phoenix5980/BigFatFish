@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { codexTitle } from '../agents/session-names.mjs';
 
 // A small, bounded reader for a finished or running Codex session. It never
 // stores the conversation; it extracts only the last prompt and last answer for
@@ -57,18 +58,6 @@ function sessions(codexHome) {
   return files;
 }
 
-function titles(codexHome) {
-  const map = new Map();
-  try {
-    for (const line of fs.readFileSync(path.join(codexHome, 'session_index.jsonl'), 'utf8').split('\n')) {
-      if (!line.trim()) continue;
-      const row = JSON.parse(line);
-      if (typeof row.id === 'string' && typeof row.thread_name === 'string') map.set(row.id, row.thread_name);
-    }
-  } catch {}
-  return map;
-}
-
 // Returns null when the file or session id cannot be found; a small digest
 // otherwise. `readContent:false` reads only the file header and size.
 export function readCodexDigest({ codexHome = path.join(os.homedir(), '.codex'), sessionId, readContent = true } = {}) {
@@ -76,9 +65,8 @@ export function readCodexDigest({ codexHome = path.join(os.homedir(), '.codex'),
   const file = sessions(codexHome).find(item => path.basename(item.file).includes(sessionId));
   if (!file) return null;
   const meta = header(file.file)?.payload || {};
-  const index = titles(codexHome);
   const result = {
-    title: index.get(sessionId) || '',
+    title: codexTitle(codexHome, sessionId),
     cwd: typeof meta.cwd === 'string' ? meta.cwd : '',
     originator: typeof meta.originator === 'string' ? meta.originator : '',
     subagent: meta.thread_source === 'subagent' || !!meta.source?.subagent,

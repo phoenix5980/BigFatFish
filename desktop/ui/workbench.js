@@ -33,9 +33,16 @@ import { createChatClient } from '/chat-client.js';
   let chatTurns = [], chatConversationId = '', chatConversations = [], chatGenerating = false, chatActiveId = '';
 
   function color(row) { return row.color || 'gray'; }
+  function titlePreference() {
+    try { return JSON.parse(localStorage.getItem('dshw-agents') || '{}')?.showChatTitles !== false; }
+    catch { return true; }
+  }
+  let showChatTitles = titlePreference();
+  window.addEventListener('storage', event => {
+    if (event.key === 'dshw-agents' || event.key === null) { showChatTitles = titlePreference(); render(); }
+  });
   function titleOf(row) {
-    if (row.tool === 'antigravity') return [row.modelLabel, row.cwd && row.name].filter(Boolean).join(' · ');
-    return row.title || row.name || '未命名任务';
+    return (showChatTitles && row.chatTitle) || row.projectName || row.modelLabel;
   }
   function taskStatusLabel(value) {
     return ({ draft: '草稿', queued: '排队', starting: '启动中', running: '进行中', stopping: '停止中',
@@ -244,10 +251,7 @@ import { createChatClient } from '/chat-client.js';
     }
     for (const [key, name] of [['fiveHour', '5h'], ['sevenDay', '7d']]) {
       const window = entry[key];
-      if (!window || !Number.isFinite(window.remainingPercent)) {
-        row.append(el('span', 'wb-limit-window', name + ' —'));
-        continue;
-      }
+      if (!Number.isFinite(window?.remainingPercent)) continue;
       const cell = el('span', 'wb-limit-window');
       cell.title = name + ' · 剩余 ' + Math.round(window.remainingPercent) + '% · 重置 ' + (window.resetsAt || '未知');
       cell.append(
@@ -499,7 +503,7 @@ import { createChatClient } from '/chat-client.js';
     add('上下文', row.tokens === null || row.tokens === undefined ? '未统计' : tokens(row.tokens) + (Number.isFinite(row.contextPercent) ? ' · ' + Math.round(row.contextPercent) + '%' : ''));
     add('步骤', Number.isFinite(row.step) ? (row.steps ? row.step + ' / ' + row.steps : String(row.step)) : '—');
     add('最近活动', ago(row.activeAt || row.since));
-    add('项目', row.name);
+    add('项目', row.projectName);
     add('会话', row.sessionId ? String(row.sessionId).slice(0, 18) : '');
     if (grid.childNodes.length) target.append(grid);
 

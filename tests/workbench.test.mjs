@@ -80,6 +80,7 @@ test('DSH projection cache becomes task rows with running, question, done, stuck
   assert.equal(byId['dsh:running'].step, 2);
   assert.equal(byId['dsh:running'].tokens, 12000);
   assert.equal(byId['dsh:running'].workspace, '项目一');
+  assert.equal(byId['dsh:running'].projectName, '项目一');
   assert.equal(byId['dsh:question'].state, 'question');
   assert.equal(byId['dsh:done'].state, 'done');
   assert.equal(byId['dsh:stuck'].state, 'stuck');
@@ -101,6 +102,14 @@ test('AgentBoard merges DSH rows and keeps hide/find semantics', t => {
   assert.equal(board.hide('dsh:running'), true);
   assert.equal(board.rows().some(row => row.id === 'dsh:running'), false);
   assert.equal(board.dshStatus().count, 4);
+});
+
+test('untitled DSH sessions expose the working model without promoting the prompt', t => {
+  const home = temp(t), value = doc({ title: '', cwd: '' });
+  value.record.rows.modelSelection = { val: { lastUsed: { model: 'deepseek-flash' } } };
+  writeCache(home, 'untitled', value);
+  const [row] = readDshSessions({ dshHome: home, now: NOW }).rows;
+  assert.deepEqual([row.title, row.projectName, row.modelLabel], ['', '', 'deepseek-flash']);
 });
 
 test('workbench settings validate, save and reload', t => {

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { AgentBoard } from '../runtime/agents/board.mjs';
 import { hookEvent, recordAntigravity } from '../runtime/agents/antigravity.mjs';
@@ -27,6 +29,38 @@ function usage() {
     ] },
   ] } } };
 }
+
+test('Antigravity labels follow title edits, workspace metadata and workspace-less sessions', t => {
+  const dataDir = temp(t), geminiHome = temp(t), dir = path.join(geminiHome, 'antigravity-cli');
+  fs.mkdirSync(dir);
+  const db = new DatabaseSync(path.join(dir, 'conversation_summaries.db'));
+  let at = now;
+  try {
+    db.exec('CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT, preview TEXT)');
+    db.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?, ?)').run(id, 'Neon chat', '', 'private prompt');
+    const board = new AgentBoard({ dataDir, geminiHome, now: () => at });
+    recordAntigravity(dataDir, hookEvent({ ...base, cwd: '', hookEventName: 'PreInvocation' }, at));
+    const row = () => board.rows()[0];
+    assert.deepEqual([row().title, row().projectName, row().modelLabel], ['Neon chat', '', 'Gemini 4 Neon (high)']);
+    db.prepare('UPDATE conversation_summaries SET title = ?, workspace_uris = ?').run('', JSON.stringify([pathToFileURL(path.join(dir, 'test project')).href]));
+    at += 6000;
+    assert.deepEqual([row().title, row().projectName], ['', 'test project']);
+    db.exec('DROP TABLE conversation_summaries');
+    at += 6000;
+    assert.deepEqual([row().title, row().projectName, row().modelLabel], ['', '', 'Gemini 4 Neon (high)']);
+    for (const [client, title, date] of [['antigravity-cli', 'Old title', '2026-01-01'], ['antigravity', 'New title', '2026-01-02']]) {
+      const clientDir = path.join(geminiHome, client);
+      fs.mkdirSync(clientDir, { recursive: true });
+      const mirror = new DatabaseSync(path.join(clientDir, 'conversation_summaries.db'));
+      try {
+        mirror.exec('CREATE TABLE conversation_summaries (conversation_id, title, workspace_uris, last_modified_time)');
+        mirror.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?, ?)').run(id, title, '', date);
+      } finally { mirror.close(); }
+    }
+    at += 6000;
+    assert.equal(row().chatTitle, 'New title');
+  } finally { db.close(); }
+});
 
 test('Antigravity states share the Codex board without retaining conversation content', t => {
   const dataDir = temp(t);

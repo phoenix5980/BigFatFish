@@ -28,13 +28,11 @@ export function publicWindows(snapshot, now = Date.now()) {
   return { available: !!(fiveHour || sevenDay), fiveHour, sevenDay };
 }
 
-// A Codex snapshot as the runtime stores it. Codex reports both windows in
-// every snapshot, so one without both is not a Codex snapshot. No account data
-// is kept.
+// A plan may report either rolling window or both. Missing windows stay null.
 export function codexSnapshot(value) {
   const observedAt = finite(value?.observedAt);
   const fiveHour = storedWindow(value?.fiveHour, WINDOW_MINUTES.fiveHour), sevenDay = storedWindow(value?.sevenDay, WINDOW_MINUTES.sevenDay);
-  if (observedAt === null || !fiveHour || !sevenDay) return null;
+  if (observedAt === null || (!fiveHour && !sevenDay)) return null;
   return { source: 'codex-session-rate-limits', observedAt,
     planType: typeof value.planType === 'string' ? value.planType.slice(0, 64) : '', fiveHour, sevenDay };
 }

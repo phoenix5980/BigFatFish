@@ -3,11 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJson } from '../paths.mjs';
 import { saveClaudeTurn } from '../claude-usage.mjs';
+import { label } from './row.mjs';
 
 // What a Claude Code session is doing, as its hooks and status line report it.
 // Each session keeps two small files in the agents folder: the hooks write the
 // state and the status line writes the usage, so neither overwrites the other.
-// Only the session, its folder and token counts are kept: never prompts,
+// Only session labels, folders, state and token counts are kept: never prompts,
 // replies, tool input or notification text.
 export const AGENT_DIR = 'agents';
 export const CLAUDE_TRACKED_EVENTS = Object.freeze(['SessionStart', 'UserPromptSubmit', 'Notification', 'PermissionRequest', 'Stop', 'StopFailure', 'SessionEnd']);
@@ -50,6 +51,7 @@ export function recordClaudeHook(dataDir, input, now = Date.now()) {
   // A session that starts again after a compaction or a resume keeps what it was doing.
   if (state === 'idle' && previous) return false;
   writeJson(files.state, { tool: 'claude', sessionId: input.session_id.slice(0, 200), cwd: text(input.cwd, 4096) || previous?.cwd || '',
+    title: label(input.session_name) || previous?.title || '', modelLabel: label(input.model) || previous?.modelLabel || '',
     state, since: now, startedAt: state === 'running' ? now : previous?.startedAt ?? null });
   return true;
 }
@@ -66,6 +68,8 @@ export function recordClaudeStatus(dataDir, input, now = Date.now()) {
     : size && percent !== null ? Math.round(size * percent / 100) : null;
   writeJson(files.usage, { tool: 'claude', sessionId: input.session_id.slice(0, 200),
     cwd: text(input.cwd, 4096) || text(input.workspace?.current_dir, 4096) || previous?.cwd || '',
+    projectDir: text(input.workspace?.project_dir, 4096), title: label(input.session_name),
+    modelLabel: label(input.model?.display_name) || label(input.model?.id),
     tokens, contextPercent: percent, contextWindow: size, at: now,
     changedAt: tokens !== null && tokens !== previous?.tokens ? now : previous?.changedAt ?? null });
   return true;

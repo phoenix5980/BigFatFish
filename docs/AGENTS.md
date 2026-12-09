@@ -4,7 +4,9 @@
 
 ## 每一行
 
-从左到右：状态点、工具图标、项目（会话所在文件夹的名字）、状态、数字。
+每行依次显示状态点、工具图标、会话名称、状态和可用的用量数字。
+
+在鲸鱼菜单的 **桌面 → 显示聊天标题** 可以切换会话名称。默认开启时，Codex、Claude、DSH 和 Gemini 优先显示聊天标题，缺少标题时显示项目名，两者都缺少时只显示模型名。关闭后从项目名开始显示。任务小窗、悬停详情和工作台共用这个设置，重启后会保留。
 
 | 状态点 | 状态 | 什么时候 |
 | --- | --- | --- |
@@ -17,11 +19,11 @@
 
 图标：Claude Code 是启动画面里的像素小螃蟹，Codex 是白色的结，Codex App 的结右下角标着 APP，DSH 是一条蓝色小鲸鱼。
 
-数字是这个会话的对话现在占用的 token：最近一次请求的输入加输出，也就是上下文里有多少。超过上下文窗口的 80% 时变橙，说明快要压缩了。会话刚开始、还没有用量时，显示这个工具订阅的 5 小时剩余（如“5h 80%”）；也不知道时留空。
+右侧的 token 数是最近一次请求的上下文用量，超过上下文窗口的 80% 时变橙。会话刚开始、尚无 token 统计时，会显示该工具订阅的 5 小时剩余量。只有每周数据时显示 7 天剩余量，两者都缺少时留空。
 
-Antigravity 用 ✦ 表示。每一行显示实际模型名、项目和当前状态，点一行可打开工作台。安装后有新活动的会话会出现在这里，静默两小时后退出列表。
+Antigravity 用 ✦ 表示。有聊天标题或项目时，第二行标出实际模型，例如 Gemini 4 Neon (high)。点一行可打开工作台。安装后有新活动的会话会出现在这里，静默两小时后退出列表。
 
-底部显示有数据的 Claude、Codex 和 Google Gemini 订阅的 5 小时、7 天剩余，低于 25% 变橙。Google 的两个窗口由 Gemini 模型组共享。详见 [Antigravity 接入](ANTIGRAVITY.md)。
+底部按账户实际提供的窗口显示订阅剩余，低于 25% 变橙。只返回每周窗口的 Codex 账户显示为 `Codex 7d …%`。Google 的两个窗口由 Gemini 模型组共享。[Antigravity 接入](ANTIGRAVITY.md)
 
 DSH 原版小鲸鱼有余额观测时，底部的 DS 金额展示其活动账户余额。[额度来源](QUOTA.md)
 
@@ -48,7 +50,7 @@ DSH 原版小鲸鱼有余额观测时，底部的 DS 金额展示其活动账户
 
 ## 数据从哪来
 
-只读本机文件和 hook 推送，不向任何服务发请求，不读也不保存对话内容。
+任务行来自本机会话文件和 hook 事件。Codex 标题取自 `session_index.jsonl`，有明确归属的项目使用 Codex 保存的项目名。Gemini 标题取自 Antigravity 的本机会话摘要库，Claude 使用状态栏的 `session_name`，DSH 使用会话投影里的 `title`。
 
 **Codex**：额度用的同一个会话监视线程读 `~/.codex/sessions` 里的日志。`session_meta` 给出会话 ID、文件夹（`cwd`）和来源（`originator` 含 desktop 的是 Codex App）；`task_started`、`task_complete`、`turn_aborted` 给出这一轮的状态；`token_count` 的 `last_token_usage` 和 `model_context_window` 给出 token。日志每次变长都算一次进展。这一部分不受“读取本机 Codex 会话记录”开关影响，那个开关只管用量记账。
 
@@ -67,7 +69,7 @@ Codex 的“要权限”来自已有的审批提醒 hook（`scripts/approval-req
 
 状态栏脚本同时记下每个会话 `context_window.current_usage` 的 token 和 `used_percentage`。提问或权限之后两秒以上 token 又变了，就算已经回答，回到处理中。子代理的事件不记录。
 
-每个 Claude 会话在数据目录的 `agents/` 下有两个小文件：hook 写的 `claude-<会话>.state.json` 和状态栏写的 `claude-<会话>.usage.json`，分开写所以互不覆盖。里面只有会话 ID、文件夹、状态、时间和 token 数。一天没有动静的文件自动删除。
+每个 Claude 会话在数据目录的 `agents/` 下有两个小文件。hook 写入 `claude-<会话>.state.json`，状态栏写入 `claude-<会话>.usage.json`。两者合起来提供会话 ID、聊天标题、模型、项目目录、状态、时间和 token 数。一天没有动静的文件自动删除。
 
 早先的接入只有 `Stop` hook。额度管理的 Claude 卡片和任务小窗都会提示 **更新接入**。更新后不用重开会话：已经开着的会话也会用上新的 hooks，在下一次发消息或回复完成时出现。刚打开、还没有任何动静的会话不列出。
 

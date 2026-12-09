@@ -23,7 +23,7 @@
 
   // A pinned panel keeps its distance from one side of the screen, so folding
   // or growing leaves that edge where it is.
-  let settings = { on: true, mode: 'pin', folded: false, side: 'right', edge: 16, y: 44 };
+  let settings = { on: true, mode: 'pin', folded: false, side: 'right', edge: 16, y: 44, showChatTitles: true };
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
   let data = null, timer = null, hoverId = '', hideTimer = null, cardTimer = null, followTimer = null, panel = null, card = null, busy = false;
   // A rebuild under a press would swallow the click, and one under a drag or a swipe would end it.
@@ -120,9 +120,10 @@
       if (row.contextPercent >= 80) cell.classList.add('full');
       return cell;
     }
-    const left = remaining(data?.limits?.[row.tool]?.fiveHour);
+    const limits = data?.limits?.[row.tool], five = remaining(limits?.fiveHour), week = remaining(limits?.sevenDay);
     cell.classList.add('quota');
-    cell.textContent = left === null ? '' : '5h ' + left + '%';
+    if (five !== null) cell.textContent = '5h ' + five + '%';
+    else if (week !== null) cell.textContent = '7d ' + week + '%';
     return cell;
   }
 
@@ -142,7 +143,7 @@
   // What the panel shows, to rebuild it only when that changes: the times are
   // shown to the minute.
   const showing = rows => JSON.stringify([settings, Math.floor(Date.now() / 60000), data?.limits, data?.claude,
-    rows.map(row => [row.id, row.state, row.since, row.tokens, row.contextPercent, row.name, row.modelLabel, row.app])]);
+    rows.map(row => [row.id, row.state, row.since, row.tokens, row.contextPercent, row.chatTitle, row.projectName, row.modelLabel, row.app])]);
   function render({ force = false } = {}) {
     if (!settings.on) { panel?.remove(); card?.remove(); panel = card = null; shownKey = ''; return; }
     if (pressed || dragging || swiping) { deferred = true; return; }
@@ -203,12 +204,14 @@
     const button = element('button', 'agents-row' + quiet + (row.id === hoverId ? ' agents-hover' : ''));
     button.type = 'button';
     button.dataset.id = row.id;
-    button.setAttribute('aria-label', [row.name, toolName(row), stateSentence(row, now)].join('，'));
-    const project = element('span', 'agents-proj', row.name);
+    const name = displayName(row);
+    button.setAttribute('aria-label', [name, toolName(row), stateSentence(row, now)].join('，'));
+    const project = element('span', 'agents-proj', name);
+    project.title = name;
     if (row.tool === 'antigravity') {
       button.classList.add('agents-google-row');
-      project.replaceChildren(element('b', '', row.modelLabel), element('small', '', row.name));
-    }
+      if (name !== row.modelLabel) project.replaceChildren(element('b', '', name), element('small', '', row.modelLabel));
+    } else if (settings.showChatTitles && row.chatTitle) project.classList.add('agents-chat-title');
     button.append(dot(row), toolIcon(row), project, element('span', 'agents-state ' + row.color, stateText(row, now)));
     if (row.tool !== 'antigravity') button.append(tokenCell(row));
     button.addEventListener('click', () => jump(row.id));
@@ -346,6 +349,7 @@
   }
   const toolName = row => row.tool === 'antigravity' ? [TOOL_NAME.antigravity, row.model].filter(Boolean).join(' · ')
     : row.app ? 'Codex App' : TOOL_NAME[row.tool] || row.tool;
+  const displayName = row => (settings.showChatTitles && row.chatTitle) || row.projectName || row.modelLabel;
 
   function mark() {
     for (const node of panel?.querySelectorAll('.agents-row') || []) node.classList.toggle('agents-hover', node.dataset.id === hoverId);
@@ -353,7 +357,7 @@
   function showCard(id) {
     const row = (data?.rows || []).find(item => item.id === id), anchor = panel?.querySelector('.agents-row[data-id="' + CSS.escape(id) + '"]');
     if (!row || !anchor || !card) return hideCard();
-    const now = Date.now(), title = element('h4', '', row.title || row.name), meta = element('div', 'agents-meta', [toolName(row), row.place || row.cwd].filter(Boolean).join(' · '));
+    const now = Date.now(), title = element('h4', '', displayName(row)), meta = element('div', 'agents-meta', [toolName(row), row.place || row.cwd].filter(Boolean).join(' · '));
     const say = element('div', 'agents-say');
     say.append(dot(row), element('span', '', stateSentence(row, now)));
     const usage = element('div', 'agents-usage');
@@ -489,7 +493,8 @@
   // Re-placing a pinned corner keeps it on screen when the window changes size.
   window.addEventListener('resize', place);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && settings.on) refresh(); });
-  window.WhaleAgents = Object.freeze({ enabled: () => settings.on, setEnabled, refresh });
+  window.WhaleAgents = Object.freeze({ enabled: () => settings.on, setEnabled, refresh,
+    showChatTitles: () => settings.showChatTitles, setShowChatTitles(on) { settings.showChatTitles = !!on; save(); render(); } });
   const start = () => { follow(); refresh(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 })();

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { SessionParser } from '../runtime/session-monitor.mjs';
 import { AgentBoard } from '../runtime/agents/board.mjs';
@@ -30,7 +31,8 @@ test('Claude hooks and the status line record state and context tokens, never co
   assert.equal(recordClaudeHook(dataDir, hook('SessionStart', { source: 'startup' }), start), true);
   assert.equal(readClaudeSessions(dataDir, start)[0].state.state, 'idle');
   recordClaudeHook(dataDir, hook('UserPromptSubmit', { prompt: 'private prompt' }), start + 1000);
-  recordClaudeStatus(dataDir, status(38200, { transcript_path: '/private/chat.jsonl' }), start + 2000);
+  recordClaudeStatus(dataDir, status(38200, { transcript_path: '/private/chat.jsonl', session_name: ' Claude chat ',
+    model: { display_name: 'Opus' }, workspace: { project_dir: 'C:\\work\\whale-root' } }), start + 2000);
   recordClaudeHook(dataDir, hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'private command' } }), start + 3000);
   assert.equal(recordClaudeHook(dataDir, hook('Notification', { notification_type: 'idle_prompt', message: 'private notice' }), start + 4000), false);
   assert.equal(recordClaudeHook(dataDir, hook('UserPromptSubmit', { agent_id: 'sub', prompt: 'private' }), start + 4500), false, 'a subagent belongs to its parent');
@@ -39,6 +41,8 @@ test('Claude hooks and the status line record state and context tokens, never co
   assert.equal(session.state.startedAt, start + 1000);
   assert.equal(session.usage.tokens, 38200, 'the last request, not the session total');
   assert.equal(session.usage.contextPercent, 19.1);
+  const row = new AgentBoard({ dataDir, now: () => start + 5000 }).rows()[0];
+  assert.deepEqual([row.title, row.projectName, row.modelLabel], ['Claude chat', 'whale-root', 'Opus']);
   const files = claudeFiles(dataDir, 'claude-one');
   const saved = fs.readFileSync(files.state, 'utf8') + fs.readFileSync(files.usage, 'utf8');
   assert.equal(/private|Bash/.test(saved), false);
@@ -76,6 +80,7 @@ test('the Codex log gives each session its folder, app, turn state and context t
   assert.equal(views.at(-1).state, 'running');
   assert.equal(views.at(-1).app, true);
   assert.equal(views.at(-1).cwd, '/work/api');
+  assert.equal(views.at(-1).model, 'gpt');
   parser.accept(tokenCount(start + 5000, 126000));
   assert.equal(views.at(-1).tokens, 126000);
   assert.equal(views.at(-1).contextWindow, 258400);
@@ -101,6 +106,26 @@ function codexView(sessionId, state, at, extra = {}) {
   return { sessionId, cwd: '/work/' + sessionId, app: false, isSubagent: false, parentThreadId: null, state, since: at, startedAt: at,
     tokens: 64500, contextWindow: 258400, eventAt: at, activeAt: at, ...extra };
 }
+
+test('observed and dispatched Codex chats use the index title and their assigned project', t => {
+  const dataDir = tempDir(t), codexHome = tempDir(t), at = Date.now(), id = 'chat-one';
+  const file = path.join(codexHome, 'session_index.jsonl');
+  fs.writeFileSync(file, 'invalid line\n' + JSON.stringify({ id, thread_name: 'First title' }) + '\n');
+  const db = new DatabaseSync(path.join(codexHome, 'state_5.sqlite'));
+  db.exec("CREATE TABLE projects (id, name); CREATE TABLE threads (id, project_id, model, title); INSERT INTO projects VALUES (1, 'Display project'); INSERT INTO threads VALUES ('chat-one', 1, 'gpt', 'private initial prompt')");
+  db.close();
+  const board = new AgentBoard({ dataDir, codexHome });
+  board.codexSession(codexView(id, 'running', at, { cwd: 'C:\\work\\slack' }));
+  const row = board.rows()[0];
+  assert.deepEqual([row.title, row.projectName, row.modelLabel], ['First title', 'Display project', 'gpt']);
+  fs.appendFileSync(file, JSON.stringify({ id, thread_name: 'Renamed chat' }) + '\n');
+  assert.equal(board.find(row.id).title, 'Renamed chat');
+  board.extraRows = () => [{ ...row, id: 'task:1', sessionId: id, title: 'dispatch prompt' }];
+  board.suppressedSessions = () => new Set([id]);
+  assert.equal(board.rows()[0].chatTitle, 'Renamed chat');
+  fs.appendFileSync(file, JSON.stringify({ id, thread_name: '' }) + '\n');
+  assert.equal(board.find('task:1').chatTitle, '');
+});
 
 test('the board orders rows by urgency and marks stuck, waiting, finished, idle and stale sessions', t => {
   const dataDir = tempDir(t), start = Date.parse('2026-10-16T08:00:00Z');

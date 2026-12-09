@@ -992,6 +992,17 @@
       rowAgents.appendChild(menuLabel('任务小窗'));
       rowAgents.appendChild(agentsToggle);
       secDesk.appendChild(rowAgents);
+      var titlesToggle = document.createElement('input');
+      titlesToggle.type = 'checkbox';
+      titlesToggle.className = 'dshwv-check';
+      titlesToggle.checked = agentsApi.showChatTitles();
+      titlesToggle.setAttribute('aria-label', '显示聊天标题');
+      titlesToggle.title = '优先显示聊天标题，其次显示项目名和模型名';
+      titlesToggle.addEventListener('change', function () { agentsApi.setShowChatTitles(titlesToggle.checked); });
+      var rowTitles = menuRow();
+      rowTitles.appendChild(menuLabel('显示聊天标题'));
+      rowTitles.appendChild(titlesToggle);
+      secDesk.appendChild(rowTitles);
     }
     var rowSnap = menuRow();
     var snapRowLabel = document.createElement('span');

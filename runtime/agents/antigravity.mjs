@@ -34,7 +34,7 @@ export function hookEvent(input, at = Date.now()) {
 }
 
 export function modelLabel(model) {
-  if (!model) return 'Antigravity';
+  if (!model) return 'Gemini';
   return model.replace(/^gemini-(\d+(?:\.\d+)?)-([a-z]+)(?:-(low|medium|high|xhigh))?$/i,
     (_, version, name, effort) => 'Gemini ' + version + ' ' + name[0].toUpperCase() + name.slice(1) + (effort ? ' (' + effort + ')' : ''));
 }
@@ -52,7 +52,7 @@ export function recordAntigravity(dataDir, event) {
   return changed ? record : null;
 }
 
-export function antigravityRows(dataDir, now, { staleMs, keepDoneMs }) {
+export function antigravityRows(dataDir, now, { staleMs, keepDoneMs, names: sessionNames }) {
   const dir = folder(dataDir), rows = [];
   let names;
   try { names = fs.readdirSync(dir); } catch { return rows; }
@@ -68,7 +68,9 @@ export function antigravityRows(dataDir, now, { staleMs, keepDoneMs }) {
         continue;
       }
       const state = entry.state === 'done' && now - entry.since >= keepDoneMs ? 'idle' : entry.state;
+      const chat = sessionNames?.get('antigravity', entry.sessionId, now);
       rows.push(agentRow({ ...entry, id: 'antigravity:' + entry.sessionId, tool: 'antigravity', app: false,
+        title: chat?.title || '', cwd: entry.cwd || chat?.cwd || '',
         modelLabel: modelLabel(entry.model), key: entry.state + ':' + entry.since, state, tokens: null, contextWindow: null }));
     } catch { /* An unreadable session must not hide the others. */ }
   }

@@ -158,6 +158,7 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
   for (let i = 0; !window.isVisible() && i < 150; i++) await delay(100);
   assert.ok(window.isVisible(), 'free desktop should be visible without a Codex window');
   if (phase === 'restart') {
+    assert.equal(await js('window.WhaleAgents.showChatTitles()'), false, 'chat title preference must survive a process restart');
     // The first run ends with the pet dragged to the top of the screen.
     await until("Math.abs(document.querySelector('.dshwv-img').getBoundingClientRect().top) < 1 && document.querySelector('.dshwv-root').classList.contains('dshwv-beside')", 'the pet left at the top did not come back there');
     passed.push('a pet left at the top of the screen comes back there after a restart');
@@ -210,10 +211,16 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     // The task window: on by default in the top right corner, the session
     // waiting for the user first, then the running one, then the finished one.
     const at = Date.now();
+    const index = path.join(process.env.CODEX_HOME, 'session_index.jsonl');
+    fs.writeFileSync(index, JSON.stringify({ id: 'fixture-codex', thread_name: 'Chat title' }) + '\n');
     dispatcher.agents.codexSession({ sessionId: 'fixture-codex', cwd: '/fixture/api-server', app: false, isSubagent: false, parentThreadId: null,
       state: 'running', since: at - 360000, startedAt: at - 360000, tokens: 64500, contextWindow: 258400, eventAt: at, activeAt: at });
     const agentRows = "JSON.stringify([...document.querySelectorAll('.agents-row')].map(row => row.dataset.id))";
     await until(`${agentRows} === '["claude:fixture-ask","codex:fixture-codex","claude:fixture-done"]'`, 'the task window did not list the sessions by urgency');
+    const codexName = `document.querySelector('.agents-row[data-id="codex:fixture-codex"] .agents-proj').textContent`;
+    assert.equal(await js(codexName), 'Chat title');
+    fs.appendFileSync(index, JSON.stringify({ id: 'fixture-codex', thread_name: 'Renamed chat' }) + '\n');
+    await until(`${codexName} === 'Renamed chat'`, 'an idle rename was not rendered');
     assert.equal(await js("(() => { const r = document.querySelector('.agents-mini').getBoundingClientRect(); return Math.round(innerWidth - r.right) === 16 && Math.round(r.top) === 44; })()"), true, 'the task window sits in the top right corner');
     assert.deepEqual(await js("[...document.querySelectorAll('.agents-row')].map(row => row.querySelector('.agents-state').textContent + ' ' + row.querySelector('.agents-tok').textContent)"), ['提问 ', '处理中 6m 64.5k', '完成 ']);
     await capture('agents-panel');
@@ -238,9 +245,12 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     await swipe('claude:fixture-done', 160);
     await until(`!${agentRows}.includes('fixture-done')`, 'a row dragged sideways did not go');
     assert.equal(JSON.parse((await dispatcher.dispatch('/api/agents')).body).rows.some(row => row.id === 'claude:fixture-done'), false, 'a swiped row stays away');
-    dispatcher.agents.codexSession({ sessionId: 'fixture-swipe', cwd: '/fixture/notes', app: true, isSubagent: false, parentThreadId: null,
+    dispatcher.agents.codexSession({ sessionId: 'fixture-swipe', cwd: '', model: 'test-model', app: true, isSubagent: false, parentThreadId: null,
       state: 'done', since: at - 60000, startedAt: at - 120000, tokens: 1200, contextWindow: 258400, eventAt: at, activeAt: at });
     await until(`${agentRows}.includes('fixture-swipe')`, 'a new row did not appear');
+    assert.equal(await js(`document.querySelector('.agents-row[data-id="codex:fixture-swipe"] .agents-proj').textContent`), 'test-model');
+    // The previous gesture suppresses wheel momentum for 1.2 seconds.
+    await delay(1250);
     await js(`(() => { const row = document.querySelector('.agents-row[data-id="codex:fixture-swipe"]');
       for (let i = 0; i < 6; i++) row.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX: 30, deltaY: 2 })); })()`);
     await until(`!${agentRows}.includes('fixture-swipe')`, 'a two-finger swipe did not remove the row');
@@ -260,6 +270,13 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     await click('.dshwv-menu-btn');
     await until("document.querySelector('.dshwv-menu').classList.contains('dshwv-menu-open')", 'the menu did not open for the task window');
     const agentsSwitch = "[...document.querySelectorAll('.dshwv-menu-row')].find(el => el.textContent.includes('任务小窗')).querySelector('input')";
+    const titleSwitch = `document.querySelector('input[aria-label="显示聊天标题"]')`;
+    assert.equal(await js(`${titleSwitch}.checked`), true);
+    await js(`${titleSwitch}.click()`);
+    await until(`${codexName} === 'api-server'`, 'turning off chat titles did not restore the project');
+    await js(`${titleSwitch}.click()`);
+    await until(`${codexName} === 'Renamed chat'`, 'turning on chat titles did not restore the title');
+    await js(`${titleSwitch}.click()`);
     await js(`${agentsSwitch}.click()`);
     await until("!document.querySelector('.agents-mini') && JSON.parse(localStorage.getItem('dshw-agents')).on === false", 'turning the task window off did not remove it');
     await js(`${agentsSwitch}.click()`);
@@ -526,6 +543,9 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     const rateLimits = { observedAt: now, planType: 'plus',
       fiveHour: { usedPercent: 25, windowMinutes: 300, resetsAt: now + 3600000 },
       sevenDay: { usedPercent: 60, windowMinutes: 10080, resetsAt: now + 86400000 } };
+    dispatcher.whale.updateSubscriptionRateLimits({ ...rateLimits, fiveHour: null });
+    await js('window.WhaleAgents.refresh()');
+    await until("[...document.querySelectorAll('.agents-quota')].some(el => el.textContent === 'Codex 7d 40%')", 'a weekly-only Codex plan was missing from the task footer');
     dispatcher.whale.updateSubscriptionRateLimits(rateLimits);
     dispatcher.whale.updateSubscriptionRateLimitContext({ observedAt: now, usesSubscription: true });
     // A Codex turn on the subscription makes it the account in use.

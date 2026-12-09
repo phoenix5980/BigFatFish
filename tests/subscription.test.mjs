@@ -41,6 +41,7 @@ test('a newer API event hides subscription data and older events cannot restore 
   tokenEvent(parser, now, rateLimits(now));
   tokenEvent(parser, now + 1000, undefined);
   assert.equal(service.subscriptionRateLimits().available, false);
+  assert.equal(service.subscriptionRateLimits({ includeInactive: true }).sevenDay.remainingPercent, 40);
   tokenEvent(parserFor(service), now - 1000, rateLimits(now));
   assert.equal(service.subscriptionRateLimits().available, false);
   assert.equal(createService().subscriptionRateLimits().available, false);
@@ -48,13 +49,26 @@ test('a newer API event hides subscription data and older events cannot restore 
   assert.equal(service.subscriptionRateLimits().available, true);
 });
 
-test('missing, unrelated or incomplete windows fall back to API data', t => {
+test('missing, unrelated or unrecognized windows fall back to API data', t => {
   const { service } = fixture(t), now = Date.now(), parser = parserFor(service);
-  for (const malformed of [null, { ...rateLimits(now), limit_id: 'other' }, { ...rateLimits(now), secondary: null },
-    { ...rateLimits(now), primary: { ...rateLimits(now).primary, window_minutes: 60 } }]) {
+  for (const malformed of [null, { ...rateLimits(now), limit_id: 'other' }, { limit_id: 'codex' },
+    { limit_id: 'codex', primary: { ...rateLimits(now).primary, window_minutes: 60 } }]) {
     tokenEvent(parser, now, rateLimits(now));
     tokenEvent(parser, now + 1000, malformed);
     assert.equal(service.subscriptionRateLimits().available, false);
+  }
+});
+
+test('Codex windows follow their duration across single-window plans, slot changes and restarts', t => {
+  const { service, createService } = fixture(t), now = Date.now(), parser = parserFor(service);
+  const { primary: five, secondary: week } = rateLimits(now);
+  for (const [primary, secondary, hours, days] of [[week, null, null, 40], [null, five, 75, null], [week, five, 75, 40]]) {
+    tokenEvent(parser, now, { limit_id: 'codex', primary, secondary });
+    const result = service.subscriptionRateLimits();
+    assert.equal(result.available, true);
+    assert.equal(result.fiveHour?.remainingPercent ?? null, hours);
+    assert.equal(result.sevenDay?.remainingPercent ?? null, days);
+    assert.deepEqual(createService().subscriptionRateLimits(), result);
   }
 });
 
@@ -77,14 +91,15 @@ test('a window that has reset is hidden on its own while the other still shows',
 
 test('missing percentages are unavailable rather than a full unused quota', t => {
   const { service } = fixture(t), now = Date.now(), parser = parserFor(service);
-  for (const used of [null, '', true]) {
+  for (const used of [null, '', true, -1, 101]) {
     const limits = rateLimits(now);
     limits.primary.used_percent = used;
     tokenEvent(parser, now, limits);
-    assert.equal(service.subscriptionRateLimits().available, false);
+    assert.equal(service.subscriptionRateLimits().fiveHour, null);
+    assert.equal(service.subscriptionRateLimits().sevenDay.remainingPercent, 40);
     assert.equal(service.updateSubscriptionRateLimits({ observedAt: now, planType: 'plus',
       fiveHour: { usedPercent: used, windowMinutes: 300, resetsAt: now + 1000 },
-      sevenDay: { usedPercent: 60, windowMinutes: 10080, resetsAt: now + 1000 } }), false);
+      sevenDay: null }), false);
   }
 });
 

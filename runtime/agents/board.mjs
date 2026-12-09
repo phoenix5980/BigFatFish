@@ -2,6 +2,7 @@ import { readClaudeSessions } from './claude-hooks.mjs';
 import { readDshSessions } from './dsh.mjs';
 import { antigravityRows } from './antigravity.mjs';
 import { agentRow } from './row.mjs';
+import { SessionNames } from './session-names.mjs';
 
 // The task window's list: one row per open Claude Code or Codex session.
 //   green  running (breathing) or done
@@ -15,10 +16,11 @@ const RANK = { red: 0, yellow: 1, green: 2, gray: 3 };
 const ANSWER_GRACE = 2000;
 
 export class AgentBoard {
-  constructor({ dataDir, dshHome = null, dshPollMs = 1000, extraRows = () => [], suppressedSessions = () => new Set(), now = () => Date.now(), stuckMs = 15 * MINUTE, keepDoneMs = 30 * MINUTE, staleMs = 120 * MINUTE } = {}) {
+  constructor({ dataDir, codexHome, geminiHome, dshHome = null, dshPollMs = 1000, extraRows = () => [], suppressedSessions = () => new Set(), now = () => Date.now(), stuckMs = 15 * MINUTE, keepDoneMs = 30 * MINUTE, staleMs = 120 * MINUTE } = {}) {
     Object.assign(this, { dataDir, dshHome, dshPollMs, extraRows, suppressedSessions, now, stuckMs, keepDoneMs, staleMs });
     this.codex = new Map(); this.approvals = new Map(); this.hidden = new Map();
     this.dshCache = { at: 0, rows: [], error: '' };
+    this.names = new SessionNames({ codexHome, geminiHome });
   }
 
   // DSH's projection cache is read at most once a second, so the task window's
@@ -80,7 +82,7 @@ export class AgentBoard {
     }
     for (const row of this.dshRows(now).rows) if (!suppressed.has(row.sessionId)) rows.push(row);
     rows.push(...antigravityRows(this.dataDir, now, this));
-    for (const row of extra) rows.push(row);
+    for (const row of extra) rows.push(this.dispatchedRow(row, now));
     const shown = rows.filter(row => this.hidden.get(row.id) !== row.key);
     // The longest wait first among alerts, the newest first among the rest.
     const alert = row => row.color === 'red' || row.color === 'yellow';
@@ -89,7 +91,7 @@ export class AgentBoard {
 
   find(id) {
     const now = this.now();
-    try { const extra = this.extraRows().find(row => row.id === id); if (extra) return extra; } catch {}
+    try { const extra = this.extraRows().find(row => row.id === id); if (extra) return this.dispatchedRow(extra, now); } catch {}
     const view = this.codex.get(String(id).replace(/^codex:/, ''));
     if (String(id).startsWith('codex:') && view) return this.codexRow(view, now);
     const session = String(id).startsWith('claude:') && readClaudeSessions(this.dataDir, now).find(item => 'claude:' + item.sessionId === id);
@@ -97,6 +99,15 @@ export class AgentBoard {
     if (String(id).startsWith('dsh:')) return this.dshRows(now).rows.find(item => item.id === id) || null;
     if (String(id).startsWith('antigravity:')) return antigravityRows(this.dataDir, now, this).find(item => item.id === id) || null;
     return null;
+  }
+
+  dispatchedRow(row, now) {
+    const id = row.sessionId;
+    const session = row.tool === 'codex' ? this.names.get('codex', id, now)
+      : this.dshRows(now).rows.find(item => item.sessionId === id);
+    const liveModel = row.tool === 'codex' && this.codex.get(id)?.model;
+    return { ...row, chatTitle: session?.title || '', projectName: session?.projectName || row.projectName,
+      modelLabel: liveModel || session?.modelLabel || row.modelLabel };
   }
 
   // Leaves a row out until its session does something new: the user swiped
@@ -119,13 +130,15 @@ export class AgentBoard {
     }
     if (state === 'running' && now - view.activeAt >= this.stuckMs) { state = 'stuck'; since = view.activeAt; }
     if (state === 'done' && now - since >= this.keepDoneMs) state = 'idle';
-    return agentRow({ id: 'codex:' + view.sessionId, key, tool: 'codex', app: !!view.app, cwd: view.cwd, state, since, activeAt: view.activeAt,
+    const chat = this.names.get('codex', view.sessionId, now);
+    return agentRow({ ...chat, modelLabel: view.model || chat.modelLabel, id: 'codex:' + view.sessionId, key, tool: 'codex', app: !!view.app, cwd: view.cwd, state, since, activeAt: view.activeAt,
       tokens: view.tokens, contextWindow: view.contextWindow });
   }
 
   claudeRow({ sessionId, state: hook, usage }, now) {
     if (!hook && !usage) return null;
     const fields = { id: 'claude:' + sessionId, tool: 'claude', app: false, cwd: hook?.cwd || usage?.cwd || '',
+      title: usage?.title || hook?.title || '', modelLabel: usage?.modelLabel || hook?.modelLabel, projectDir: usage?.projectDir,
       tokens: usage?.tokens ?? null, contextWindow: usage?.contextWindow ?? null, contextPercent: usage?.contextPercent ?? null };
     // Open but not doing anything: just started, or heard of only through
     // its status line, before any of the pet's hooks ran in it.

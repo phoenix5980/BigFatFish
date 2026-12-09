@@ -63,6 +63,7 @@
 .agents-row.agents-gone { height: 0; overflow: hidden; pointer-events: none; transition: transform .2s ease, opacity .2s ease, height .16s ease .16s; }
 .agents-row:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 .agents-proj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.agents-chat-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
 .agents-row.agents-google-row { height: 36px; grid-template-columns: 9px 22px minmax(0, 1fr) auto; }
 .agents-google-row .agents-proj > * { display: block; overflow: hidden; text-overflow: ellipsis; }
 .agents-google-row .agents-proj small { color: var(--ink-3); font-weight: 500; }
