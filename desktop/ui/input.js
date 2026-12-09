@@ -102,6 +102,7 @@
   // A hidden companion has no editable surfaces. Keep the last snapshot rather
   // than repeatedly serializing localStorage while Codex is minimized.
   setInterval(() => { if (!document.hidden) save(); }, 800);
+  window.addEventListener('whale-save-preferences', save);
   document.addEventListener('visibilitychange', save);
   window.addEventListener('beforeunload', save);
   request();

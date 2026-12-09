@@ -14,6 +14,7 @@ public static bool HasConsole() { return GetConsoleWindow() != IntPtr.Zero; }
 public static void DetachConsole() { FreeConsole(); }
 '@
 [WhaleSupervisor.NativeConsole]::DetachConsole()
+Add-Type -Path (Join-Path $PSScriptRoot 'windows\FullscreenWindow.cs')
 $whaleFresh = $false
 $whaleMutex = [Threading.Mutex]::new($true, ('Local\CodexWhaleWatch-' + $whaleHash), [ref]$whaleFresh)
 if (!$whaleFresh) { $whaleMutex.Dispose(); return }
@@ -21,6 +22,7 @@ $whaleStop = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]
 [void]$whaleStop.Reset()
 $whaleChild = $null; $whaleOutput = $null; $whaleErrors = $null
 $whaleLastLaunch = [DateTime]::MinValue
+$whaleFullscreen = $false
 $whaleStateFile = Join-Path $DataDir 'supervisor-state.json'
 $whaleParentPid = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID)).ParentProcessId
 @{ pid=$PID; parentPid=$whaleParentPid; consoleAttached=[WhaleSupervisor.NativeConsole]::HasConsole(); startedAt=[DateTime]::UtcNow.ToString('o'); host='PowerShell' } | ConvertTo-Json | Set-Content -LiteralPath $whaleStateFile -Encoding utf8
@@ -50,10 +52,21 @@ try {
             $whaleStart.RedirectStandardInput=$true; $whaleStart.RedirectStandardOutput=$true; $whaleStart.RedirectStandardError=$true
             $whaleStart.EnvironmentVariables.Remove('ELECTRON_RUN_AS_NODE')
             $whaleStart.EnvironmentVariables['WHALE_LAUNCH_TIME'] = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString()
+            $whaleFullscreen = [WhaleFullscreenWindow]::IsActive(0)
+            $whaleStart.EnvironmentVariables['WHALE_FOREGROUND_FULLSCREEN'] = [string][int]$whaleFullscreen
             $whaleChild = [Diagnostics.Process]::new(); $whaleChild.StartInfo=$whaleStart
             [void]$whaleChild.Start(); $whaleLastLaunch=$whaleNow
             # Drain both outputs so a full pipe never blocks the pet.
             $whaleOutput=$whaleChild.StandardOutput.ReadToEndAsync(); $whaleErrors=$whaleChild.StandardError.ReadToEndAsync()
+        } elseif ($whaleChild) {
+            $whaleActiveFullscreen = [WhaleFullscreenWindow]::IsActive($whaleChild.Id)
+            if ($whaleActiveFullscreen -ne $whaleFullscreen) {
+                try {
+                    $whaleChild.StandardInput.WriteLine(('fullscreen:' + [int]$whaleActiveFullscreen))
+                    $whaleChild.StandardInput.Flush()
+                    $whaleFullscreen = $whaleActiveFullscreen
+                } catch [IO.IOException] { } catch [InvalidOperationException] { }
+            }
         }
     }
 } catch {

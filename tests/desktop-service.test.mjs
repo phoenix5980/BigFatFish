@@ -5,6 +5,19 @@ import path from 'node:path';
 import test from 'node:test';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { PassThrough } from 'node:stream';
+import { readFullscreen } from '../desktop/fullscreen.cjs';
+
+test('the desktop reads full-screen transitions across partial Windows or Mac pipe writes', async () => {
+  const input = new PassThrough(), changes = [];
+  const lines = readFullscreen(input, active => changes.push(active));
+  const closed = new Promise(resolve => lines.once('close', resolve));
+  input.write('\uFEFFfullscreen:0\r\nfull');
+  input.write('screen:1\nunknown\nfullscreen:');
+  input.end('0\r\n');
+  await closed;
+  assert.deepEqual(changes, [false, true, false]);
+});
 
 const SUPERVISOR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'desktop', 'macos', 'supervisor.mjs');
 // Stands in for Electron: records each launch's arguments and exits when its stdin closes.

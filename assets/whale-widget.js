@@ -978,6 +978,22 @@
       }).catch(function (error) { assetNotice(error.message); });
     });
     secDesk.appendChild(row9);
+    if (window.whaleDesktop) {
+      var hideFullscreen = document.createElement('input');
+      hideFullscreen.type = 'checkbox';
+      hideFullscreen.className = 'dshwv-check';
+      hideFullscreen.checked = localStorage.getItem('dshw-hide-fullscreen') === 'true';
+      hideFullscreen.setAttribute('aria-label', '全屏时隐藏');
+      hideFullscreen.title = '进入全屏应用时隐藏鲸鱼和任务小窗，回到普通窗口时恢复';
+      hideFullscreen.addEventListener('change', function () {
+        localStorage.setItem('dshw-hide-fullscreen', String(hideFullscreen.checked));
+        window.dispatchEvent(new Event('whale-save-preferences'));
+      });
+      var fullscreenRow = menuRow();
+      fullscreenRow.appendChild(menuLabel('全屏时隐藏'));
+      fullscreenRow.appendChild(hideFullscreen);
+      secDesk.appendChild(fullscreenRow);
+    }
     // The task window lives in desktop/ui/agents.js; the menu only switches it.
     var agentsApi = window.WhaleAgents;
     if (agentsApi) {

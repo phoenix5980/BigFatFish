@@ -5,6 +5,7 @@ const os = require('node:os');
 const { createWorkbenchWindow } = require('./workbench-window.cjs');
 const { UiStateStore } = require('./ui-state-store.cjs');
 const { desktopArea, desktopBoundsSync } = require('./desktop-bounds.cjs');
+const { readFullscreen, watchMacFullscreen } = require('./fullscreen.cjs');
 const { KeychainVault } = require('./macos/keychain-vault.cjs');
 const { shutdownCompanion } = require('./lifecycle.cjs');
 const { externalWebUrl } = require('./external-links.cjs');
@@ -40,12 +41,36 @@ const read = (f, fallback = {}) => { try { return JSON.parse(fs.readFileSync(f, 
 const save = (file, value) => { const temp = file + '.' + process.pid + '.tmp'; fs.writeFileSync(temp, JSON.stringify(value, null, 2)); fs.renameSync(temp, file); };
 const uiStore = new UiStateStore(stateFile);
 const values = () => uiStore.get();
+const hideFullscreenKey = 'dshw-hide-fullscreen';
+let hideInFullscreen = values()[hideFullscreenKey] === 'true';
+// At Mac startup wait for the first sample before revealing a saved desktop-only overlay.
+let foregroundFullscreen = isMac && hideInFullscreen && !fixture ? null : process.platform === 'win32' && process.env.WHALE_FOREGROUND_FULLSCREEN === '1';
+let stopMacFullscreen = null;
+const hiddenForFullscreen = () => hideInFullscreen && foregroundFullscreen !== false;
+function foregroundChanged(fullscreen) {
+  if (foregroundFullscreen === fullscreen) return;
+  foregroundFullscreen = fullscreen;
+  visibility();
+}
+function applyFullscreenPreference() {
+  if (!window || window.isDestroyed()) return;
+  if (isMac) {
+    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: !hideInFullscreen, skipTransformProcessType: true });
+    if (hideInFullscreen && !stopMacFullscreen && !quitting && !fixture) stopMacFullscreen = watchMacFullscreen(foregroundChanged);
+    if (!hideInFullscreen && stopMacFullscreen) {
+      stopMacFullscreen(); stopMacFullscreen = null; foregroundFullscreen = false;
+    }
+  }
+  visibility();
+}
 // The workbench window owns dshw-workbench; the pet's localStorage copy can be
 // older, so it must not overwrite the fresh bounds saved on move/close.
 const storeValues = input => {
   const next = { ...(input || {}) };
   delete next['dshw-workbench'];
   uiStore.set({ ...uiStore.get(), ...next });
+  const hide = values()[hideFullscreenKey] === 'true';
+  if (hideInFullscreen !== hide) { hideInFullscreen = hide; applyFullscreenPreference(); }
 };
 let gpuStatus = null, inputEnabled = false, keyboardFocus = false, testCursor = null, lastCursor = '', presents = 0;
 const pendingCommands = [];
@@ -59,7 +84,7 @@ function invalidate() { if (window && !window.isDestroyed()) { presents++; windo
 function setKeyboardFocus(editing) {
   if (!window || window.isDestroyed()) return;
   keyboardFocus = editing;
-  if (editing) {
+  if (editing && !hiddenForFullscreen()) {
     // A key window in an accessory app can accept ASCII without activating the native IME client.
     if (isMac && !app.isActive()) app.focus({ steal: true });
     if (!window.isFocused()) window.focus();
@@ -75,7 +100,7 @@ function sendCursor(force = false) {
 function setTestCursor(point) { if (fixture) { testCursor = point; sendCursor(true); } }
 function visibility() {
   if (!window || window.isDestroyed()) return;
-  if (rendererReady && !manuallyHidden) {
+  if (rendererReady && !quitting && !manuallyHidden && !hiddenForFullscreen()) {
     if (!window.isVisible()) window.showInactive();
     if (startup.phases.interactive == null) {
       markStartup('interactive');
@@ -209,8 +234,13 @@ else {
     if (isMac) {
       if (app.dock) app.dock.hide();
       window.setAlwaysOnTop(true, 'floating', 1);
-      window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     } else window.setAlwaysOnTop(true, 'floating');
+    applyFullscreenPreference();
+    if (process.platform === 'win32' && process.env.WHALE_FOREGROUND_FULLSCREEN !== undefined) {
+      const foreground = readFullscreen(process.stdin, foregroundChanged);
+      foreground.on('close', () => foregroundChanged(false));
+      app.once('will-quit', () => foreground.close());
+    }
     markStartup('windowCreated');
     window.once('ready-to-show', () => markStartup('frameReady'));
     if (fixture) window.webContents.on('console-message', (_event, ...args) => { const d = args[0]; if (typeof d === 'object' ? d.level === 'error' : d === 3) rendererErrors.push(typeof d === 'object' ? d.message : args[1]); });
@@ -300,7 +330,7 @@ else {
     if (fixture) {
       const fixtureModule = process.env.WHALE_DESKTOP_AUDIT === '1' ? 'desktop-audit-fixture.mjs' : 'desktop-fixture.mjs';
       const { verifyDesktop } = await import(pathToFileURL(path.join(root, 'tests', fixtureModule)));
-      await verifyDesktop({ app, window, screen, setTestCursor, setTestViewport: bounds => { testViewport = !!bounds; if (bounds) window.setBounds(bounds); else syncDesktop(); }, dispatcher, dataDir, errors: rendererErrors, openedLinks: fixtureOpenedLinks, activateChatShortcut: openChatShortcut, chatShortcutAvailable, renderInfo: () => ({ gpuStatus, presents, inputEnabled, keyboardFocus }) });
+      await verifyDesktop({ app, window, screen, setTestCursor, setTestFullscreen: foregroundChanged, setTestViewport: bounds => { testViewport = !!bounds; if (bounds) window.setBounds(bounds); else syncDesktop(); }, dispatcher, dataDir, errors: rendererErrors, openedLinks: fixtureOpenedLinks, activateChatShortcut: openChatShortcut, chatShortcutAvailable, renderInfo: () => ({ gpuStatus, presents, inputEnabled, keyboardFocus }) });
     }
   }).catch(error => { try { save(path.join(dataDir, 'desktop-error.json'), { message: String(error.message).slice(0, 350), at: new Date().toISOString() }); } catch {} app.exit(1); });
   app.on('window-all-closed', () => { if (!quitting && rendererReady) app.quit(); });
@@ -308,6 +338,7 @@ else {
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    stopMacFullscreen?.();
     // Do not leave an unresponsive input surface over the desktop while saving state.
     try { if (window && !window.isDestroyed()) { window.setIgnoreMouseEvents(true); window.hide(); } } catch {}
     let finished = false;

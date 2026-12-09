@@ -85,7 +85,7 @@ function wav() {
   return 'data:audio/wav;base64,' + bytes.toString('base64');
 }
 
-export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, setTestCursor, setTestViewport, activateChatShortcut, chatShortcutAvailable, renderInfo }) {
+export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, setTestCursor, setTestFullscreen, setTestViewport, activateChatShortcut, chatShortcutAvailable, renderInfo }) {
   const phase = process.env.WHALE_TEST_PHASE, output = process.env.WHALE_TEST_OUTPUT, passed = [], layouts = [];
   const js = async source => {
     try { return await window.webContents.executeJavaScript(source); }
@@ -161,6 +161,7 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
   for (let i = 0; !window.isVisible() && i < 150; i++) await delay(100);
   assert.ok(window.isVisible(), 'free desktop should be visible without a Codex window');
   if (phase === 'restart') {
+    assert.equal(await js("document.querySelector('input[aria-label=全屏时隐藏]').checked"), true, 'the full-screen visibility preference must survive a process restart');
     assert.equal(await js('window.WhaleAgents.showChatTitles()'), false, 'chat title preference must survive a process restart');
     await until("document.querySelector('.agents-remote-toggle')?.getAttribute('aria-checked') === 'false' && document.querySelectorAll('.agents-column').length === 1", 'the local-only task panel did not survive a process restart');
     passed.push('the Remote switch keeps the single local column after restarting');
@@ -186,8 +187,8 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     assert.equal(typeof chatShortcutAvailable, 'boolean');
     activateChatShortcut();
     await until("!document.getElementById('chat-composer').hidden && document.activeElement === document.getElementById('chat-input')", 'Ctrl+0 did not open a focused chat composer');
+    for (let i = 0; (!app.isActive() || !window.isFocused()) && i < 30; i++) await delay(100);
     assert.equal(app.isActive(), true, 'chat has DOM focus but the macOS application is inactive, so native IME has no active client');
-    for (let i = 0; !window.isFocused() && i < 30; i++) await delay(100);
     assert.equal(window.isFocused(), true, 'chat must acquire native window focus before testing a later loss of focus');
     window.blur();
     for (let i = 0; window.isFocused() && i < 30; i++) await delay(100);
@@ -359,6 +360,17 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     await click('.dshwv-menu-btn');
     await until("document.querySelector('.dshwv-menu').classList.contains('dshwv-menu-open')", 'the menu did not open for the task window');
     const agentsSwitch = "[...document.querySelectorAll('.dshwv-menu-row')].find(el => el.textContent.includes('任务小窗')).querySelector('input')";
+    const fullScreenSwitch = "document.querySelector('input[aria-label=全屏时隐藏]')";
+    assert.equal(await js(fullScreenSwitch + '.checked'), false);
+    await js(fullScreenSwitch + '.click()');
+    await until("localStorage.getItem('dshw-hide-fullscreen') === 'true'", 'the full-screen setting did not change');
+    assert.equal(window.isVisible(), true, 'ordinary desktop windows keep the pet visible');
+    setTestFullscreen(true);
+    await dispatcher.dispatch('/api/show', { method: 'POST' });
+    assert.equal(window.isVisible(), false, 'the pet stays hidden over a full-screen application');
+    setTestFullscreen(false);
+    assert.equal(window.isVisible(), true, 'returning to a normal window brings back the pet');
+    passed.push('the full-screen switch hides the whole overlay, including on a show request, and restores it on the desktop');
     const titleSwitch = `document.querySelector('input[aria-label="显示聊天标题"]')`;
     assert.equal(await js(`${titleSwitch}.checked`), true);
     await js(`${titleSwitch}.click()`);
