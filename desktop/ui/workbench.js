@@ -252,7 +252,9 @@ import '/quota-presentation.js';
 
   function limitRow(label, entry) {
     const row = el('div', 'wb-limit-row');
-    row.append(el('span', 'wb-limit-name', label));
+    const claude = entry?.provider === 'Claude';
+    row.append(el('span', 'wb-limit-name', claude && entry.available && entry.error ? label + ' 上次' : label));
+    if (claude) row.title = [entry.observedAt && '更新于 ' + new Date(entry.observedAt).toLocaleString('zh-CN'), entry.error].filter(Boolean).join(' · ');
     if (!entry || entry.available === false) {
       row.append(el('span', 'wb-limit-empty', '—'));
       return row;

@@ -1,17 +1,23 @@
 # Claude 订阅额度接入
 
-大肥鱼通过 Claude Code 官方 `statusLine` 接收 Pro/Max 订阅的 5 小时和 7 天额度快照，并通过官方 `Stop` hook 接收主会话的回复完成事件。只保存两组已用百分比、重置时间、采样时间，以及完成事件的时间和随机 ID；不保存 Claude 输入、回复、会话路径、账号或认证数据。任务小窗另用几个 hooks 和同一个状态栏记下每个会话的文件夹、状态和 token 数，见 [任务小窗](AGENTS.md#数据从哪来)。参考：[状态栏字段](https://code.claude.com/docs/en/statusline#available-data)和[Stop hook](https://code.claude.com/docs/en/hooks#stop)。
+接入后，大肥鱼在启动时查询 Claude 订阅的 **5 小时**和**7 天（所有模型）**剩余额度，运行时每 5 分钟再查一次。已知窗口提前重置时，会在重置后的下一次分钟检查查询新周期。Mac 和 Windows 使用同一 Claude 订阅时，只在 Windows 跑 Remote 也能在 Mac 看到账户用量。额度查询独立于任务小窗、Remote 显示开关和两端配对。
 
 ## 安装与使用
 
-Windows 也可以在源码目录运行 `node scripts/configure-claude-statusline.mjs install`。安装器生成支持 Git Bash 和 PowerShell 调用的 Windows 命令，路径可含中文和空格。使用 `claude auth status` 核对订阅登录后，在 Claude Code 的交互终端完成一轮回复即可看到额度。使用 API 账户时，官方状态栏可能没有订阅窗口。
+1. 在运行鲸鱼的机器上安装官方 Claude Code CLI，用订阅账号登录。可以运行 `claude auth status` 核对。macOS 和 Windows 均支持原生 CLI 和带空格的安装路径。
+2. 打开 **额度管理 → 账户 → 接入 Claude Code**。已接入的机器升级后会自动开始查询。卡片上的 **立即刷新** 可单独查询 Claude，**移除接入** 会停止后台查询并移除鲸鱼安装的 hooks 和状态栏。
+3. 如从命令行配置，在源码目录执行 `node scripts/configure-claude-statusline.mjs install`。已有自定义状态栏时使用 `install-hooks`，在界面接入时会自动保留自定义状态栏。配置器只增删鲸鱼自己的条目。较早的接入可以选择 **更新接入** 以启用任务跟踪。Windows 的 hook 支持 Git Bash 和 PowerShell，未单独安装 Node 时使用桌面应用自带的运行时。
 
-在额度管理的“账户”页点“接入 Claude Code”，或在 macOS 已安装 Claude Code 的机器上执行 `node scripts/configure-claude-statusline.mjs install`。两者都解析并原子更新 `~/.claude/settings.json`，保留其他字段和已有 hooks；若已有非大肥鱼的 `statusLine` 命令，则拒绝覆盖。“移除接入”或 `node scripts/configure-claude-statusline.mjs uninstall` 只移除大肥鱼自己的状态栏和 hooks。早先只装了 `Stop` hook 的接入会显示“更新接入”，更新时旧的 `claude-stop.mjs` 换成 `claude-hook.mjs`。机器上没有独立的 Node 时，命令改用桌面应用自带的运行时。
+## 额度和更新时间
 
-Claude 收到回复并刷新状态栏时，会把 JSON 送给 `scripts/claude-statusline.mjs`。该脚本写入挂件数据目录中的 `claude-subscription.json`，并在 Claude 终端状态栏显示简短剩余额度。主会话回复完成后，`scripts/claude-hook.mjs`（早先的接入是 `scripts/claude-stop.mjs`）写入 `claude-last-turn.json`；挂件弹出“Claude 回复完成”及额度，并使用现有任务结束音效设置。Claude 的回复完成算作 Claude 订阅的活动，挂件因此切到 Claude 的额度；规则见 [当前额度](QUOTA.md#当前额度)。挂件只重读本地快照，不向 Claude 发起新的请求。配置生效前已完成的回复不会补发提示。
+鲸鱼调用 Claude Code 内置的 `/usage`，读取 CLI 为当前订阅账户写入的两组百分比、重置时间和采样时间。查询在临时目录运行，关闭会话持久化，使用安全模式跳过 hooks 和自定义工具。macOS 已在 Claude Code 2.1.340 验证，查询返回 0 个模型回合、0 token。鉴权由 Claude Code 处理。 [Claude 官方用量说明](https://code.claude.com/docs/en/costs#using-the-usage-command)
 
-`GET /api/claude/subscription` 返回已验证的百分比、ISO 重置时间及采样时间；`GET /api/claude/last-turn` 返回不含会话正文的完成事件。每个额度窗口独立处理：缺失显示 `--`，重置后不继续显示过期值；两个窗口都缺失时显示待更新。不带额度的推送（例如首个回复之前）不会覆盖已有的窗口；只带一个窗口时，另一个保留到它重置。Claude 日志中的 token 数不用于推算账户剩余额度。
+任务小窗中将鼠标停在 Claude 额度上可看更新时间，额度管理卡片也会显示采样时间。服务暂时无法返回新值时，鲸鱼可以显示 CLI 为同一账号保存的、最近一小时内有效的读数，并标出「上次」。每个窗口到期后单独隐藏，等查到新周期再给出百分比。服务给出了用量但还没有排定重置时间时，只显示百分比。
 
-状态栏可能在首个模型回复之前没有额度，也可能在 Claude 关闭后停留在最后一次快照。采样时间只代表 Claude 将数据交给脚本的时间，并非账户服务端的实时更新时间；其他设备发生的使用可能延后显示。状态栏脚本不走大肥鱼的网络代理，也无需访问 Claude 登录凭据。
+本机交互会话仍能通过官方 `statusLine` 提前更新额度。鲸鱼会保留有效的本地状态栏读数作为补充。某个终端重发同一周期较早的用量时，会保留已经查到的较新账户用量。主会话的 `Stop` hook 负责完成提示、音效和切换当前账户。后台额度查询不会触发这些操作。 [状态栏字段](https://code.claude.com/docs/en/statusline#available-data) · [Stop hook](https://code.claude.com/docs/en/hooks#stop) · [当前额度](QUOTA.md#当前额度)
 
-验证入口：`node --test tests/claude-usage.test.mjs tests/usage-client.test.mjs tests/usage-presentation.test.mjs`、`npm test`、`npm run check`、`npm run test:desktop`。测试使用合成额度；真实额度需在 Claude 自然完成一轮回复后，与 Claude 的 `/usage` 对照。
+## 本机接口和验证
+
+- `GET /api/claude/subscription` 返回剩余比例、重置时间和采样时间。小窗、工作台和额度管理共用这份数据。`GET /api/quotas?refresh=claude` 立即刷新。
+- `scripts/claude-statusline.mjs` 在挂件数据目录写入 `claude-subscription.json`。`scripts/claude-hook.mjs` 在真实回复完成后写入 `claude-last-turn.json`，其中只有时间与随机 ID。`GET /api/claude/last-turn` 供鲸鱼显示完成提示。 [任务小窗的数据来源](AGENTS.md#数据从哪来)
+- `node --test tests/claude-quota-poll.test.mjs tests/claude-usage.test.mjs` 在后台验证定时刷新、重置、缓存、手动查询和本机会话推送。实机可通过鲸鱼的本地接口对照两个连续采样时间。

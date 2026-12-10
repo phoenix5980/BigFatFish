@@ -6,25 +6,26 @@ const finite = value => typeof value === 'number' && Number.isFinite(value) ? va
 export const WINDOW_MINUTES = Object.freeze({ fiveHour: 300, sevenDay: 10080 });
 
 // A stored window: the share used (0–100), its length and when it resets.
-export function storedWindow(value, windowMinutes) {
+export function storedWindow(value, windowMinutes, allowUndated = false) {
   const usedPercent = finite(value?.usedPercent), resetsAt = finite(value?.resetsAt);
-  if (usedPercent === null || usedPercent < 0 || usedPercent > 100 || resetsAt === null || resetsAt <= 0 ||
+  const undated = allowUndated && value?.resetsAt === null;
+  if (usedPercent === null || usedPercent < 0 || usedPercent > 100 || (!undated && (resetsAt === null || resetsAt <= 0)) ||
     value.windowMinutes !== undefined && value.windowMinutes !== windowMinutes) return null;
   return { usedPercent, windowMinutes, resetsAt };
 }
 
 // The window as shown, or null once it has reset: an old share says nothing
 // about the new window.
-export function publicWindow(value, windowMinutes, now = Date.now()) {
-  const window = storedWindow(value, windowMinutes);
-  if (!window || window.resetsAt <= now) return null;
+export function publicWindow(value, windowMinutes, now = Date.now(), allowUndated = false) {
+  const window = storedWindow(value, windowMinutes, allowUndated);
+  if (!window || window.resetsAt !== null && window.resetsAt <= now) return null;
   return { usedPercent: window.usedPercent, remainingPercent: 100 - window.usedPercent, windowMinutes,
-    resetsAt: new Date(window.resetsAt).toISOString() };
+    resetsAt: window.resetsAt === null ? null : new Date(window.resetsAt).toISOString() };
 }
 
-export function publicWindows(snapshot, now = Date.now()) {
-  const fiveHour = publicWindow(snapshot?.fiveHour, WINDOW_MINUTES.fiveHour, now);
-  const sevenDay = publicWindow(snapshot?.sevenDay, WINDOW_MINUTES.sevenDay, now);
+export function publicWindows(snapshot, now = Date.now(), allowUndated = false) {
+  const fiveHour = publicWindow(snapshot?.fiveHour, WINDOW_MINUTES.fiveHour, now, allowUndated);
+  const sevenDay = publicWindow(snapshot?.sevenDay, WINDOW_MINUTES.sevenDay, now, allowUndated);
   return { available: !!(fiveHour || sevenDay), fiveHour, sevenDay };
 }
 

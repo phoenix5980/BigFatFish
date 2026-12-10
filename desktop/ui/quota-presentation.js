@@ -130,7 +130,7 @@
   function status(account) {
     if (account.error) return (account.stale ? '上次成功数据 · ' : '') + account.error;
     if (account.available) return '';
-    if (account.provider === 'claude') return '等 Claude 下次回复后更新';
+    if (account.provider === 'claude') return '等待 Claude 订阅额度更新';
     if (account.provider === 'codex') return '等 Codex 下次在订阅上运行后更新';
     return '正在查询…';
   }

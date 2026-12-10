@@ -7,7 +7,7 @@
 | 账户 | 数据从哪来 | 显示 |
 | --- | --- | --- |
 | Codex 订阅 | 本机 Codex 会话记录里的 `rate_limits` 快照（窗口时长、已用比例和重置时间） | 按账户实际提供的 5 小时或 7 天窗口分别显示剩余百分比 |
-| Claude 订阅 | Claude Code 状态栏推送，见 [Claude 订阅额度接入](CLAUDE-USAGE.md) | 5 小时、7 天剩余 |
+| Claude 订阅 | 每 5 分钟通过 Claude Code 的 `/usage` 查询，本机状态栏补充更新。[Claude 订阅额度接入](CLAUDE-USAGE.md) | 5 小时、7 天剩余 |
 | Google Gemini 订阅 | Antigravity CLI 的 `agy usage --json`，见 [Antigravity 接入](ANTIGRAVITY.md) | Gemini 模型组共享的 5 小时、每周剩余 |
 | Codex 用的 API 账户，例如中转站 | 账户的余额接口或查询链接 | 额度上限与剩余、余额、今日消费 |
 | 大肥鱼账户，默认 DeepSeek 官方 | DeepSeek 余额接口与会话计费 | 余额、按会话估算的消费 |
@@ -72,7 +72,7 @@ API 账户可以设一个**安全额度**：余额或剩余额度不低于它就
 
 | 路由 | 说明 |
 | --- | --- |
-| `GET /api/quotas` | 全部账户、当前额度和最近的提醒；`?refresh=1` 先重新查询所有 API 账户 |
+| `GET /api/quotas` | 全部账户、当前额度和最近的提醒。`?refresh=1` 会重新查询 API 账户和已接入的 Claude、Google 订阅，`?refresh=claude` 单独查询 Claude |
 | `PUT /api/quotas/current` | `{ id }`，设为当前 |
 | `GET /api/quota-records` | 记录页的数据 |
 | `GET` / `POST /api/quota-accounts` | 账户列表（同时查找新的 Codex provider）/ 添加账户并查询 |

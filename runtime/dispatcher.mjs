@@ -13,6 +13,7 @@ import { ChatService } from './chat/service.mjs';
 import { claudeLastTurn, claudeSubscription } from './claude-usage.mjs';
 import { QuotaBook } from './quota/book.mjs';
 import { AntigravityQuota } from './quota/antigravity.mjs';
+import { ClaudeQuota } from './quota/claude.mjs';
 import { modelLabel, recordAntigravity } from './agents/antigravity.mjs';
 import { claudeIntegrationStatus, configureClaudeStatusline } from './claude-integration.mjs';
 import { AgentBoard } from './agents/board.mjs';
@@ -34,7 +35,7 @@ async function change(work) {
 }
 
 // Dispatch original resource handlers entirely in process; no HTTP listener exists.
-export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME, claudeDesktopAppData = null, dshHome = null, service = null, secretVault = null, monitor = true, autoRefresh = true, fetchImpl, fxFetchImpl = fetchImpl, chatFetchImpl = fetchImpl, chatActivityOptions = {}, onStop = () => {}, onShow = () => {}, onChatNotice = () => {}, onWorkNotice = () => {}, onOpenWorkbench = () => false, statusInfo = () => ({}), agentJump = jumpTo, agentOptions = {}, runnerOptions = {} } = {}) {
+export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME, claudeDesktopAppData = null, claudeQuotaOptions = {}, dshHome = null, service = null, secretVault = null, monitor = true, autoRefresh = true, fetchImpl, fxFetchImpl = fetchImpl, chatFetchImpl = fetchImpl, chatActivityOptions = {}, onStop = () => {}, onShow = () => {}, onChatNotice = () => {}, onWorkNotice = () => {}, onOpenWorkbench = () => false, statusInfo = () => ({}), agentJump = jumpTo, agentOptions = {}, runnerOptions = {} } = {}) {
   fs.mkdirSync(dataDir, { recursive: true });
   migrateData(dataDir);
   const whale = service || new WhaleService({ dataDir, secretVault, ...(fetchImpl ? { fetchImpl } : {}) });
@@ -50,12 +51,16 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
     ...(chatFetchImpl ? { fetchImpl: chatFetchImpl } : {}) });
   // Looking at quota never starts the chat service, and so never proactive chat.
   const google = fs.existsSync(path.join(dataDir, 'antigravity', 'integration.json')) ? new AntigravityQuota() : null;
-  const book = new QuotaBook({ whale, google, dshHome, billing: ({ start = false } = {}) => start && !closing ? chatService().billing : chat?.billing });
+  const claude = new ClaudeQuota({ claudeHome, enabled: () => {
+    const integration = claudeIntegrationStatus({ claudeHome });
+    return integration.statusLine === 'pet' || integration.tracking;
+  }, ...claudeQuotaOptions });
+  const book = new QuotaBook({ whale, google, claude, dshHome, billing: ({ start = false } = {}) => start && !closing ? chatService().billing : chat?.billing });
   whale.onTurnEnd = turn => book.codexTurn(turn);
   whale.petUsedDuring = (context, from, to) => !!chat?.billing.usedBetween({ baseUrl: context.baseUrl, key: context.key }, from, to);
   // The task window: what each Claude Code, Codex and DSH session is doing.
   const agents = new AgentBoard({ dataDir, dshHome, claudeHome, codexHome: whale.config.codexHome, geminiHome: path.join(os.homedir(), '.gemini'), ...agentOptions });
-  const limits = () => ({ claude: claudeSubscription(dataDir), codex: whale.subscriptionRateLimits({ includeInactive: true }),
+  const limits = () => ({ claude: claudeSubscription(dataDir, Date.now(), claude), codex: whale.subscriptionRateLimits({ includeInactive: true }),
     ...(google ? { antigravity: google.view() } : {}), ...(book.dshBalance ? { dsh: book.dshBalance } : {}) });
   workbench = new WorkbenchService({ dataDir, agents, limits });
   runner = new TaskRunner({ dataDir, settings: workbench.settings, onNotice: notice => onWorkNotice(notice), ...runnerOptions });
@@ -68,10 +73,11 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
   summary = new SummaryService({ dataDir, codexHome: whale.config.codexHome, dshHome: dshHome || path.join(os.homedir(), '.dsh'), agents, runner, settings: workbench.settings, chat: () => chatService() });
   const watcher = monitor ? new SessionMonitor(whale, { onSession: view => agents.codexSession(view) }) : null;
   watcher?.start();
-  const timer = autoRefresh ? setInterval(() => book.refresh().catch(() => {}), 60000) : null;
+  const refreshQuotas = () => { book.refresh().catch(() => {}); claude.refresh(); };
+  const timer = autoRefresh ? setInterval(refreshQuotas, 60000) : null;
   timer?.unref();
   if (autoRefresh) {
-    book.refresh().catch(() => {});
+    refreshQuotas();
     fx.start().catch(() => {});
   }
   const stateFile = path.join(dataDir, 'ui-state.json');
@@ -106,7 +112,8 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
       }
       if (url.pathname === '/api/status' && method === 'GET') return jsonResult(200, { ok: true, version: VERSION, buildVersion, transport: 'local-ipc', webpage: false, provider: codexProvider(), monitor: watcher?.status() || { watching: 0, activeTurns: 0 }, subscriptionRateLimits: whale.subscriptionRateLimits(), dataDir, ...statusInfo() });
       if (url.pathname === '/api/quotas' && method === 'GET') {
-        if (url.searchParams.get('refresh') === '1') await book.refresh({ force: true });
+        if (url.searchParams.get('refresh') === '1') await Promise.all([book.refresh({ force: true }), claude.refresh(true)]);
+        else if (url.searchParams.get('refresh') === 'claude') await claude.refresh(true);
         else if (url.searchParams.get('refresh') === 'antigravity') await google?.refresh(true);
         else await book.fill();
         return jsonResult(200, book.snapshot());
@@ -118,8 +125,8 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
         catch (error) { return jsonResult(400, { ok: false, error: error.message }); }
       }
       if (url.pathname === '/api/subscription-rate-limits' && method === 'GET') return jsonResult(200, whale.subscriptionRateLimits());
-      if (url.pathname === '/api/claude/subscription' && method === 'GET') return jsonResult(200, claudeSubscription(dataDir));
-      if (url.pathname === '/api/claude/last-turn' && method === 'GET') return jsonResult(200, claudeLastTurn(dataDir));
+      if (url.pathname === '/api/claude/subscription' && method === 'GET') return jsonResult(200, claudeSubscription(dataDir, Date.now(), claude));
+      if (url.pathname === '/api/claude/last-turn' && method === 'GET') return jsonResult(200, claudeLastTurn(dataDir, Date.now(), claude));
       if (url.pathname === '/api/quota-accounts') {
         // Opening the accounts also looks for Codex providers added since.
         if (method === 'GET') return change(() => { whale.accounts.discover(); return { ...whale.accounts.publicList(), claude: claudeIntegrationStatus({ claudeHome }) }; });
@@ -144,8 +151,10 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
         if (method === 'GET') return jsonResult(200, { ok: true, ...claudeIntegrationStatus({ claudeHome }) });
         if (method === 'POST') return change(() => {
           const action = parsed()?.action;
-          if (!['install', 'uninstall'].includes(action)) throw new Error('无效的 Claude 接入操作');
-          return { result: configureClaudeStatusline(action, { claudeHome, dataDir }), ...claudeIntegrationStatus({ claudeHome }) };
+          if (!['install', 'install-hooks', 'uninstall'].includes(action)) throw new Error('无效的 Claude 接入操作');
+          const result = configureClaudeStatusline(action, { claudeHome, dataDir });
+          if (action === 'uninstall') claude.reset(); else if (autoRefresh) claude.refresh(true);
+          return { result, ...claudeIntegrationStatus({ claudeHome }) };
         });
         return jsonResult(405, { ok: false });
       }
@@ -259,7 +268,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
   }
   function close() {
     if (closeJob) return closeJob;
-    closing = true; clearInterval(timer); agents.remote.close();
+    closing = true; clearInterval(timer); claude.reset(); agents.remote.close();
     closeJob = (async () => {
       const failures = [];
       try { await agents.claudeDesktop?.close(); } catch (error) { failures.push(error); }

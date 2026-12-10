@@ -358,9 +358,11 @@
       const pieces = [...part('5h', five), ...(five !== null && week !== null ? [document.createTextNode(' · ')] : []), ...part('7d', week)];
       if (!pieces.length) continue;
       const product = ({ claude: 'Claude', codex: 'Codex', antigravity: 'Gemini' })[tool];
-      text.append(product + ' ');
+      text.append(product + (tool === 'claude' && limits.error ? ' 上次 ' : ' '));
       text.append(...pieces);
       quota.title = product + ' 订阅剩余';
+      if (tool === 'claude' && limits.observedAt) quota.title += ' · 更新于 ' + new Date(limits.observedAt).toLocaleString('zh-CN');
+      if (tool === 'claude' && limits.error) quota.title += ' · ' + limits.error;
       const details = element('span', 'agents-quota-details');
       details.append(text);
       const reset = week && window.WhaleQuotaPresentation.weeklyReset(limits.sevenDay.resetsAt, now);

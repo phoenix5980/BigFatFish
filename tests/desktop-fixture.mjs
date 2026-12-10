@@ -73,6 +73,7 @@ export async function makeFixture(dataDir, { secretVault = null } = {}) {
   recordClaudeHook(dataDir, { ...ask, hook_event_name: 'Notification', notification_type: 'elicitation_dialog' }, now - 60000);
   writeJson(claudeFiles(dataDir, 'fixture-done').state, { tool: 'claude', sessionId: 'fixture-done', cwd: '/fixture/paper-notes', state: 'done', since: now - 300000, startedAt: now - 600000 });
   return { service, claudeHome: path.join(dataDir, 'claude-home'), monitor: false, autoRefresh: false, chatFetchImpl,
+    claudeQuotaOptions: { enabled: () => false }, // Keep desktop fixtures offline even on a signed-in machine.
     agentJump: async row => { agentJumps.push(row.id); return { ok: true, target: 'tab' }; }, chatActivityOptions: { now: () => Date.now() + clockOffset }, fxFetchImpl: async () => Response.json({ amount: 1, base: 'USD', date: new Date().toISOString().slice(0, 10), rates: { CNY: 7 } }) };
 }
 
@@ -693,7 +694,7 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     await js('window.__whaleRenderTest.close()');
     fs.rmSync(path.join(dataDir, 'claude-subscription.json'));
     await js('window.__whaleRenderTest.refresh(false)');
-    await until("document.querySelector('.dshwv-root').title.includes('Claude 订阅 · 等 Claude 下次回复后更新')", 'missing Claude quota should be unknown');
+    await until("document.querySelector('.dshwv-root').title.includes('Claude 订阅 · 等待 Claude 订阅额度更新')", 'missing Claude quota should be unknown');
     await click('.dshwv-meter-head');
     await until("!document.querySelector('.quota-overview').hidden && !!document.querySelector('.quota-account[data-account-id=codex] .quota-select')", 'the meter did not open the quota overview');
     assert.ok(await js("!!document.querySelector('.quota-account[data-account-id=codex] .quota-row-warn .quota-row-note .quota-text-low')"), 'the overview keeps the weekly countdown red beside an orange remaining percentage');

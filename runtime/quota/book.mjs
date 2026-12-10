@@ -35,9 +35,9 @@ function fullDays(now, count) {
 function subscriptionWindows(snapshot, now) {
   const windows = [];
   for (const [key, id] of [['fiveHour', '5h'], ['sevenDay', '7d']]) {
-    const window = storedWindow(snapshot?.[key], WINDOW_MINUTES[key]);
+    const window = storedWindow(snapshot?.[key], WINDOW_MINUTES[key], snapshot.source === 'claude-usage');
     if (!window) continue;
-    if (window.resetsAt <= now) { windows.push({ id, label: id, reset: true }); continue; }
+    if (window.resetsAt !== null && window.resetsAt <= now) { windows.push({ id, label: id, reset: true }); continue; }
     windows.push({ id, label: id, usedPercent: window.usedPercent, remainingPercent: 100 - window.usedPercent,
       windowMinutes: window.windowMinutes, resetsAt: iso(window.resetsAt), pace: windowPace({ ...window, observedAt: snapshot.observedAt }) });
   }
@@ -71,8 +71,9 @@ const DASHBOARDS = { codex: 'https://chatgpt.com/codex/settings/usage', claude: 
 // renders what the book says. billing() is the pet's chat billing once chat
 // runs; billing({ start: true }) starts chat for it.
 export class QuotaBook {
-  constructor({ whale, billing = () => null, google = null, dshHome = null, now = Date.now }) {
+  constructor({ whale, billing = () => null, google = null, claude = null, dshHome = null, now = Date.now }) {
     this.whale = whale; this.billing = billing; this.google = google; this.now = now;
+    this.claude = claude;
     this.dshHome = dshHome; this.dshBalance = readDshBalance(dshHome, now());
     this.dataDir = whale.config.dataDir; this.file = path.join(this.dataDir, STATE_FILE);
     this.balances = new Map(); this.refreshing = null;
@@ -222,8 +223,10 @@ export class QuotaBook {
   snapshot() {
     const now = this.now(), { accounts, broken } = this.apiAccounts();
     this.observe(now, accounts);
+    const claude = this.subscriptionAccount('claude', readClaudeSnapshot(this.dataDir, now, this.claude?.snapshot), now);
+    if (this.claude?.error) { claude.error = this.claude.error; claude.stale = claude.available; }
     const list = [this.subscriptionAccount('codex', codexSnapshot(this.whale.subscriptionRateLimitsCache), now),
-      this.subscriptionAccount('claude', readClaudeSnapshot(this.dataDir, now), now),
+      claude,
       ...(this.google ? [this.googleAccount()] : []),
       ...(this.dshBalance ? [this.dshBalance] : []),
       ...accounts.map(account => this.apiAccount(account, now)),

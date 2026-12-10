@@ -106,7 +106,7 @@ test('the overview keeps accounts with quota, a problem, or in use, and says why
   const snapshot = { current: 'claude', accounts: [codex, claude, labkey, deepseek, broken, { ...claude, id: 'other', provider: 'codex' }] };
   assert.deepEqual(presentation.overview(snapshot).map(account => account.id), ['codex', 'claude', 'api-labkey', 'api-deepseek', 'source-work']);
   assert.equal(presentation.current(snapshot).id, 'claude');
-  assert.equal(presentation.status(claude), '等 Claude 下次回复后更新');
+  assert.equal(presentation.status(claude), '等待 Claude 订阅额度更新');
   assert.equal(presentation.status(broken), '缺少密钥');
   assert.equal(presentation.status({ ...labkey, stale: true, error: '网络中断' }), '上次成功数据 · 网络中断');
   assert.equal(presentation.status(labkey), '');
@@ -121,7 +121,7 @@ test('the current account becomes the state the pet\'s bubbles read', () => {
   const waiting = plain(presentation.bubbleState(claude));
   assert.equal(waiting.subscription, null);
   assert.equal(waiting.status, 'error');
-  assert.equal(waiting.message, '等 Claude 下次回复后更新');
+  assert.equal(waiting.message, '等待 Claude 订阅额度更新');
   const quota = plain(presentation.bubbleState(labkey));
   assert.deepEqual([quota.balance, quota.currency, quota.todayUsage, quota.quota.limit], [165.16, 'USD', 21.05, 400]);
   const balance = plain(presentation.bubbleState(deepseek));
