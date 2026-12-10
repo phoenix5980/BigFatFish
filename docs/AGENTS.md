@@ -6,7 +6,7 @@
 
 ## 每一行
 
-任务小窗左栏「本机」显示当前机器上的会话，右栏「Remote」显示其他设备的会话，底部共用额度区。每行显示工具图标、会话名称、来源和状态。点远程行可查看工作台详情。鲸鱼菜单最上方的 **主题 → 深海夜光** 可以切换深色面板。
+任务小窗左栏「本机」显示当前机器上的会话，右栏「Remote」显示其他设备的会话，底部共用额度区。每行显示工具图标、会话名称、来源和状态。点 Remote 行会在本机客户端打开对应聊天。要看鲸鱼记录的状态和时间，鼠标停在该行，再点 **工作台详情**。鲸鱼菜单最上方的 **主题 → 深海夜光** 可以切换深色面板。
 
 标题栏的 **Remote** 开关默认开启。关闭后，小窗缩为本机单栏，任务计数、折叠栏和工作台也只显示本机会话。远端继续同步，再次打开即可看到最新状态。Mac 和 Windows 各自记住选择，重启后仍然生效。
 
@@ -38,6 +38,8 @@ Codex、Claude 和 Gemini 的周额度旁显示重置倒计时。剩余不超过
 
 ### Claude 桌面端可见的远程会话
 
+点 Claude Remote 行会将该聊天的 `claude://claude.ai/code/<会话 ID>` 交给本机 Claude。来自配对电脑的 CLI 聊天会使用执行端 Claude Code 登记的 Remote Control ID。仅有 CLI 的本地 UUID 时，小窗会提示链接尚未同步。 [Claude 桌面链接](https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link) · [Remote Control](https://code.claude.com/docs/en/remote-control)
+
 在本机的 Claude 桌面端打开 **Code**。鲸鱼每 5 秒检查 Claude 保存在本机的会话列表，把其中已连接的 Remote Control 会话放入右栏。Mac 可以直接看到在 Windows 上运行的聊天。断开或归档的聊天在列表更新后移除，能匹配本机 Claude 设备标识的会话由本机 hooks 采集。
 
 鲸鱼按 Claude 报告的状态显示「处理中」「待处理」「完成」或「空闲」。只有连接信息时显示「已连接」。列表超过两分钟未更新，状态变为「上次完成」等，详情可查 Claude 上次更新的时间。超过一天的记录退出列表。Claude 更新桌面缓存的节奏会影响显示时间。
@@ -45,6 +47,8 @@ Codex、Claude 和 Gemini 的周额度旁显示重置倒计时。剩余不超过
 Claude 提供设备标识时，可用 `node scripts/peer-sessions.mjs claude-machines` 查看，再执行 `node scripts/peer-sessions.mjs name-claude-machine --machine <设备标识> --name "Windows PC"`。显示名称只保存在当前鲸鱼，通过设备标识匹配到该机器上的聊天。会话来源使用 Claude 桌面缓存的内部格式，版本变化可能影响识别。
 
 ### 两台鲸鱼配对
+
+点 Codex Remote 行会将 `codex://threads/<聊天 ID>` 交给本机 ChatGPT/Codex。接收端需已连接执行任务的设备，并能在 Codex 中看到该聊天。本机核对的 26.1201.41126 客户端会用聊天 ID 在已连接设备的聊天目录中查找归属。 [Codex 聊天链接](https://learn.chatgpt.com/docs/app/commands#deep-links)
 
 要直接收取执行主机上的 Codex 或 Claude hook 状态，两台机器各运行一份鲸鱼，通过双方可读写的专用目录交换加密快照。可用已有的私有同步目录或已挂载的文件共享，两端的目录路径可以不同。[Codex Remote](https://learn.chatgpt.com/docs/remote-connections) · [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control)
 
@@ -75,7 +79,7 @@ Claude 提供设备标识时，可用 `node scripts/peer-sessions.mjs claude-mac
 
 ## 操作
 
-- **点一行**：切到对应应用窗口。macOS 上 Codex App 的会话用 `codex://threads/<id>` 打开对应线程，打不开时只打开 Codex 应用；DSH 会话用 `dsh://open` 聚焦 DSH 桌面窗口（没有逐会话的深链接）。Windows 上 DSH 直接显示/激活已有的 DSH 窗口；Codex 页面在 ChatGPT 窗口里，按钮只切到已打开的 ChatGPT/Codex 窗口，不解析 thread、不新开终端。目标窗口切到最前但不永久置顶，点其他页面时会正常退到后面。其余会话切到 Ghostty 里工作目录等于会话文件夹的那个终端（选中标签并聚焦）；同一文件夹开了几个标签时，优先标题里带 Claude、✳ 或 codex 的；一个都没找到就只把 Ghostty 切到前面。第一次跳转时 macOS 会问是否允许大肥鱼控制 Ghostty，之后在“系统设置 › 隐私与安全性 › 自动化”里可以改。
+- **点本机行**会切到对应应用窗口。macOS 上 Codex App 的会话用 `codex://threads/<id>` 打开对应线程，打不开时只打开 Codex 应用；DSH 会话用 `dsh://open` 聚焦 DSH 桌面窗口（没有逐会话的深链接）。Windows 上 DSH 直接显示/激活已有的 DSH 窗口；Codex 页面在 ChatGPT 窗口里，按钮只切到已打开的 ChatGPT/Codex 窗口，不解析 thread、不新开终端。目标窗口切到最前但不永久置顶，点其他页面时会正常退到后面。其余会话切到 Ghostty 里工作目录等于会话文件夹的那个终端（选中标签并聚焦）；同一文件夹开了几个标签时，优先标题里带 Claude、✳ 或 codex 的；一个都没找到就只把 Ghostty 切到前面。第一次跳转时 macOS 会问是否允许大肥鱼控制 Ghostty，之后在“系统设置 › 隐私与安全性 › 自动化”里可以改。
 - **鼠标移到一行上停一下**：旁边弹出详情卡：项目、工具、文件夹、状态和持续时间、token 与上下文占比，以及 **跳过去**。列表变化时滑到静止鼠标下面的行不会弹出卡片。详情卡里没有移除按钮，移除只靠滑动。
 - **标题栏的图钉**：在“钉在屏幕上”和“跟着大肥鱼”之间切换。跟着时小窗挂在角色旁边空间更大的一侧。
 - **拖动标题栏**：把钉住的小窗挪到别处，位置会记住；跟着大肥鱼时拖动它会改为钉住。钉住的小窗记住离屏幕哪一边多远：在右半边就贴着右边，在左半边就贴着左边。
@@ -115,17 +119,17 @@ Codex 的“要权限”来自已有的审批提醒 hook（`scripts/approval-req
 ## 接口
 
 - `GET /api/agents`：`rows`（每行的 `id`、`tool`、`app`、`name`、`place`、`state`、`color`、`since`、`tokens`、`contextPercent` 等）、`limits`（两个订阅的窗口）、`claude`（接入状态，含 `tracking`）、`dsh`（DSH 缓存是否启用、行数和读取错误）。
-- `POST /api/agents/jump`，`{ "id": "claude:<会话>" }`：切到应用窗口；Windows 上 DSH 显示已有窗口，Codex 只切到已打开的 ChatGPT/Codex 窗口；没有现成窗口时直接报错，不解析 thread、不新开终端。
+- `POST /api/agents/jump` 接受 `{ "id": "<行 ID>" }`。Remote 行交给本机的 Claude 或 Codex 客户端。Windows 本机行沿用已有窗口切换。
 - `POST /api/agents/hide`，`{ "id": "codex:<会话>" }`：滑走一行，到有新动静为止。
 - `GET /api/workbench/tasks`：工作台窗口用的任务列表、计数、草稿、Runner 队列、DSH 状态和设置。
-- `POST /api/workbench/open`：打开工作台窗口。
+- `POST /api/workbench/open` 打开工作台。可传 `{ "id": "<行 ID>" }` 直接选中该行。
 - `POST /api/workbench/tasks/draft`、`/start`、`/cancel`、`/stop`：创建、确认、放弃、停止下发任务。
 - `POST /api/workbench/tasks/summary`：一条任务的摘要；`GET|POST /api/workbench/report`：今日/指定日期的复盘。
 - `GET|PUT /api/workbench/settings`：工作台设置（工作目录、摘要内容开关、确认下发、并发数、Codex 沙箱、任务超时、日报时间）。
 
 ## 限制
 
-- 精确跳转只支持 macOS 上的 Ghostty 1.3 及以上（AppleScript）。在 tmux 里运行的会话只能跳到 tmux 所在的标签。
+- 本机终端标签的精确跳转需要 macOS 上的 Ghostty 1.3 及以上（AppleScript）。在 tmux 里运行的会话只能跳到 tmux 所在的标签。
 - 同一文件夹里同一工具开着几个会话时，可能跳到其中任意一个。
 - 在 Claude Code 里按 Esc 拒绝权限不会触发 `Stop`，这一行会保持黄色，直到下一条消息或把它滑走。
 - 没有正常退出的 Claude Code 会话（例如直接关掉终端而没有触发 `SessionEnd`）会作为空闲行留着，一天没有动静后自动清掉，也可以滑走。
@@ -133,7 +137,7 @@ Codex 的“要权限”来自已有的审批提醒 hook（`scripts/approval-req
 - DSH 的审批请求目前未必进入投影缓存，所以可能显示为“提问”而不是“要权限”；精确识别留到后续。
 - 大肥鱼通过 headless 下发的 DSH 会话会写会话文件和投影缓存，但不会写 `workspace.json`，因此未必出现在 DSH GUI 的侧边栏；任务小窗和工作台仍会显示它。
 - 下发任务不会注入已有的 Codex/DSH 会话；已结束且带会话 ID 的下发任务可以通过 `work_task continue` 续跑（Codex `exec resume` / DSH `--session-id`），但不会接管 GUI 里活着的会话。
-- Windows 上 Codex 按钮只切换已打开的 ChatGPT/Codex 窗口，不解析 `codex://` thread，也不新开终端；DSH 只能聚焦窗口，不能定位到具体会话；headless 下发任务不会出现在 DSH 侧边栏。
+- Windows 本机栏的 Codex 按钮只切换已打开的 ChatGPT/Codex 窗口，不解析 `codex://` thread，也不新开终端；DSH 只能聚焦窗口，不能定位到具体会话；headless 下发任务不会出现在 DSH 侧边栏。
 
 ## 验证
 

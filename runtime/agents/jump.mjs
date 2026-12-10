@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { remoteSessionUrl } from './remote-links.mjs';
 
 // Brings the user to a session: the Ghostty tab whose terminal sits in the
 // session's folder, or the thread in the Codex app. macOS asks once whether
@@ -131,6 +132,15 @@ function codexFocusPlan() { return focusPlan({ names: ['ChatGPT', 'Codex'] }); }
 
 export function jumpPlan(row, platform = process.platform) {
   if (!row) return null;
+  if (row.source === 'remote') {
+    const url = remoteSessionUrl(row);
+    if (!url) return null;
+    const kind = row.tool === 'codex' ? 'codex-remote' : 'claude-remote';
+    if (platform === 'darwin') return { kind, command: 'open', args: ['-b', row.tool === 'codex' ? CODEX_APP_ID : 'com.anthropic.claudefordesktop', url] };
+    if (platform === 'win32') return { kind, command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command',
+      "Start-Process -ErrorAction Stop -FilePath " + psQuote(url)] };
+    return { kind, command: 'xdg-open', args: [url] };
+  }
   // DSH has one desktop window; dsh://open focuses it. There is no public
   // per-session deep link, so the workbench detail is the precise view.
   if (row.tool === 'dsh') {
@@ -158,6 +168,16 @@ const runFile = (command, args, { timeout = 30000, windowsVerbatimArguments = fa
 });
 
 export async function jumpTo(row, { run = runFile, platform = process.platform } = {}) {
+  if (row?.source === 'remote') {
+    const plan = jumpPlan(row, platform);
+    if (!plan) return { ok: false, error: row.tool === 'claude' ? '这条会话尚未同步 Claude Remote Control 链接' : '这条会话缺少有效的 Codex 聊天 ID' };
+    try {
+      await run(plan.command, plan.args, { timeout: 10000 });
+      return { ok: true, target: plan.kind };
+    } catch {
+      return { ok: false, error: '本机无法打开' + (row.tool === 'claude' ? ' Claude' : ' Codex') + ' 会话链接，请检查桌面客户端的安装' };
+    }
+  }
   if (platform === 'win32' && row?.tool === 'dsh') {
     const focus = dshFocusPlan();
     try {

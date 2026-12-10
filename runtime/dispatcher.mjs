@@ -164,7 +164,12 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
       if (url.pathname === '/api/workbench/tasks/draft' && method === 'POST') return change(() => workbench.createDraft(parsed()));
       if (url.pathname === '/api/workbench/tasks/start' && method === 'POST') return change(() => workbench.startDraft(parsed().draftId, { by: 'ui' }));
       if (url.pathname === '/api/workbench/tasks/cancel' && method === 'POST') return change(() => workbench.cancelDraft(parsed().draftId, { by: 'ui' }));
-      if (url.pathname === '/api/workbench/open' && method === 'POST') return change(() => ({ ok: true, opened: onOpenWorkbench() }));
+      if (url.pathname === '/api/workbench/open' && method === 'POST') return change(() => {
+        const id = parsed()?.id;
+        const row = typeof id === 'string' ? agents.find(id) : null;
+        if (id !== undefined && !row) throw new Error('这个会话已经不在了');
+        return { ok: true, opened: onOpenWorkbench(row?.id) };
+      });
       if (url.pathname === '/api/workbench/tasks/stop' && method === 'POST') return change(() => workbench.stopTask(parsed().id, { by: 'ui' }));
       if (url.pathname === '/api/workbench/tasks/summary' && method === 'POST') {
         const input = parsed();
@@ -202,7 +207,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
         const id = parsed()?.id, row = typeof id === 'string' ? agents.find(id) : null;
         if (!row) return jsonResult(404, { ok: false, error: '这个会话已经不在了' });
         if (agentRoute[1] === 'hide') return jsonResult(200, { ok: agents.hide(id) });
-        if (row.tool === 'antigravity' || row.source === 'remote') return jsonResult(200, { ok: !!onOpenWorkbench(row.id), target: 'workbench' });
+        if (row.tool === 'antigravity') return jsonResult(200, { ok: !!onOpenWorkbench(row.id), target: 'workbench' });
         try {
           const result = await agentJump(row);
           return jsonResult(result.ok ? 200 : 400, result);

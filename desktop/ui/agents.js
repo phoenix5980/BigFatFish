@@ -420,9 +420,21 @@
     } else usage.append(element('span', '', row.source === 'remote' ? '上次同步 ' + new Date(row.remoteAt).toLocaleString() : '这个会话的用量还没统计到'));
     const acts = element('div', 'agents-acts'), go = element('button', 'primary');
     go.type = 'button';
-    go.append(icon('jump'), document.createTextNode(row.source === 'remote' || row.tool === 'antigravity' ? '查看工作台' : row.app ? '打开 Codex' : '跳过去'));
+    const remote = row.source === 'remote';
+    const goLabel = remote ? (row.tool === 'claude' ? '打开 Claude 会话' : '打开 Codex 会话')
+      : row.tool === 'antigravity' ? '查看工作台' : row.app ? '打开 Codex' : '跳过去';
+    go.append(icon('jump'), document.createTextNode(goLabel));
     go.addEventListener('click', () => jump(row.id));
-    acts.append(go, element('span', 'agents-hint', '左右滑动这一行可以移除'));
+    acts.append(go);
+    if (remote) {
+      const details = element('button', 'quiet', '工作台详情');
+      details.type = 'button';
+      details.addEventListener('click', async () => {
+        const result = await request('/api/workbench/open', { id: row.id }).catch(() => ({}));
+        if (!result.opened) toast(result.error || '没能打开工作台');
+      });
+      acts.append(details);
+    } else acts.append(element('span', 'agents-hint', '左右滑动这一行可以移除'));
     card.replaceChildren(title, meta, say, usage, acts);
     card.hidden = false;
     // Beside the panel, on whichever side has room.

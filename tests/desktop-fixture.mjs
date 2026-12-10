@@ -254,6 +254,9 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     for (const tool of ['claude', 'codex']) {
       const row = dispatcher.agents.remote.rows().find(item => item.tool === tool);
       await js("document.querySelector('.agents-row[data-id=\"" + row.id + "\"]').click()");
+      for (let attempt = 0; attempt < 50 && !agentJumps.length; attempt++) await delay(20);
+      assert.deepEqual(agentJumps.splice(0), [row.id]);
+      await dispatcher.dispatch('/api/workbench/open', { method: 'POST', body: { id: row.id } });
       let detail = '';
       for (let attempt = 0; attempt < 50; attempt++) {
         await delay(100);

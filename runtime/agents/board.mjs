@@ -4,6 +4,7 @@ import { antigravityRows } from './antigravity.mjs';
 import { agentRow } from './row.mjs';
 import { SessionNames } from './session-names.mjs';
 import { ClaudeTitles } from './claude-titles.mjs';
+import { readClaudeBridgeIds } from './remote-links.mjs';
 
 // The task window's list: one row per open Claude Code or Codex session.
 //   green  running (breathing) or done
@@ -18,7 +19,7 @@ const ANSWER_GRACE = 2000;
 
 export class AgentBoard {
   constructor({ dataDir, codexHome, geminiHome, claudeHome, dshHome = null, dshPollMs = 1000, extraRows = () => [], suppressedSessions = () => new Set(), now = () => Date.now(), stuckMs = 15 * MINUTE, keepDoneMs = 30 * MINUTE, staleMs = 120 * MINUTE } = {}) {
-    Object.assign(this, { dataDir, dshHome, dshPollMs, extraRows, suppressedSessions, now, stuckMs, keepDoneMs, staleMs });
+    Object.assign(this, { dataDir, claudeHome, dshHome, dshPollMs, extraRows, suppressedSessions, now, stuckMs, keepDoneMs, staleMs });
     this.codex = new Map(); this.approvals = new Map(); this.hidden = new Map();
     this.dshCache = { at: 0, rows: [], error: '' };
     this.names = new SessionNames({ codexHome, geminiHome });
@@ -78,9 +79,14 @@ export class AgentBoard {
       if (view.isSubagent || suppressed.has(view.sessionId) || !view.state || now - Math.max(view.since, view.activeAt) >= this.staleMs) continue;
       rows.push(this.codexRow(view, now));
     }
-    for (const session of readClaudeSessions(this.dataDir, now)) {
+    const claudeSessions = readClaudeSessions(this.dataDir, now);
+    const bridges = peerOnly && claudeSessions.length ? readClaudeBridgeIds(this.claudeHome) : null;
+    for (const session of claudeSessions) {
       const row = this.claudeRow(session, now);
-      if (row) rows.push(row);
+      if (!row) continue;
+      const bridgeId = bridges?.get(row.sessionId);
+      if (bridgeId) row.bridgeSessionId = bridgeId;
+      rows.push(row);
     }
     if (!peerOnly) {
       for (const row of this.dshRows(now).rows) if (!suppressed.has(row.sessionId)) rows.push(row);
@@ -101,11 +107,11 @@ export class AgentBoard {
   remoteRows(now, local = []) {
     const paired = this.remote?.rows(now) || [];
     const sidebar = this.claudeDesktop?.rows(now) || [];
-    const known = new Set([...local, ...paired].filter(row => row.tool === 'claude' && row.state !== 'unconfirmed').map(row => row.sessionId));
+    const known = new Set([...local, ...paired].filter(row => row.tool === 'claude' && row.state !== 'unconfirmed').map(row => row.bridgeSessionId || row.sessionId));
     const extra = sidebar.filter(row => !known.has(row.sessionId));
     const fresh = new Set(extra.filter(row => row.state !== 'unconfirmed').map(row => row.sessionId));
-    return paired.filter(row => !(row.tool === 'claude' && row.state === 'unconfirmed' && fresh.has(row.sessionId))).concat(extra.filter(row =>
-      row.state !== 'unconfirmed' || !paired.some(p => p.tool === 'claude' && p.sessionId === row.sessionId)));
+    return paired.filter(row => !(row.tool === 'claude' && row.state === 'unconfirmed' && fresh.has(row.bridgeSessionId || row.sessionId))).concat(extra.filter(row =>
+      row.state !== 'unconfirmed' || !paired.some(p => p.tool === 'claude' && (p.bridgeSessionId || p.sessionId) === row.sessionId)));
   }
 
   find(id) {

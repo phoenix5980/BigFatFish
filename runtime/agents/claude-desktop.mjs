@@ -7,8 +7,8 @@ import { readClaudeCache } from './claude-desktop-cache.mjs';
 import { readJson, writeJson } from '../paths.mjs';
 import { COLOR, label } from './row.mjs';
 import { STALE_MS, KEEP_MS } from './peer-snapshot.mjs';
+import { isClaudeBridgeId } from './remote-links.mjs';
 
-const isId = value => typeof value === 'string' && /^session_[A-Za-z0-9_-]{6,120}$/.test(value);
 const machineKey = (org, id) => createHash('sha256').update(org + '\0' + id).digest('hex').slice(0, 24);
 const namesFile = dataDir => path.join(dataDir, 'peer-sessions', 'claude-machine-names.json');
 
@@ -53,7 +53,7 @@ export function claudeSidebarRows(cache, names = {}, localMachineId = '') {
   const observed = query.state.dataUpdatedAt, rows = new Map();
   for (const page of query.state.data.pages) {
     for (const s of Array.isArray(page?.data) ? page.data : []) {
-      if (!isId(s?.id) || s.environment_kind !== 'bridge' || s.connection_status !== 'connected' ||
+      if (!isClaudeBridgeId(s?.id) || s.environment_kind !== 'bridge' || s.connection_status !== 'connected' ||
           ['archived', 'deleted'].includes(s.lifecycle_status) || rows.has(s.id)) continue;
       const tag = Array.isArray(s.tags) && s.tags.find(t => typeof t === 'string' && /^machine-id:[\w-]{1,128}$/.test(t));
       const machine = tag ? tag.slice('machine-id:'.length) : '';

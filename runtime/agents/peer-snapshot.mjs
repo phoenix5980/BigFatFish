@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, randomBytes } from 'node:crypto';
 import { COLOR } from './row.mjs';
+import { isClaudeBridgeId } from './remote-links.mjs';
 
 const MAX_ROWS = 256;
 export const MAX_FILE = 1024 * 1024;
@@ -35,6 +36,7 @@ function session(fields) {
     || typeof fields.state !== 'string' || !Object.hasOwn(COLOR, fields.state) || !time(fields.since) || !time(fields.activeAt)
     || typeof fields.revision !== 'string' || !/^[a-f0-9]{16}$/.test(fields.revision)) return null;
   return { tool: fields.tool, id: fields.id, state: fields.state, since: fields.since, activeAt: fields.activeAt,
+    ...(fields.tool === 'claude' && isClaudeBridgeId(fields.bridgeSessionId) ? { bridgeSessionId: fields.bridgeSessionId } : {}),
     chatTitle: label(fields.chatTitle, 256), projectName: label(fields.projectName, 128).split(/[\\/]/).filter(Boolean).at(-1) || '',
     modelLabel: label(fields.modelLabel, 100), app: fields.tool === 'codex' && fields.app === true, revision: fields.revision };
 }
@@ -74,6 +76,7 @@ export function remoteRows(snapshot, peerId, now, unavailable = false) {
   return snapshot.sessions.map(item => ({
     id: 'remote:' + peerId + ':' + item.tool + ':' + item.id, key: item.revision,
     sessionId: item.id, tool: item.tool, source: 'remote', machineName: snapshot.name, machinePlatform: snapshot.platform,
+    ...(item.tool === 'claude' && isClaudeBridgeId(item.bridgeSessionId) ? { bridgeSessionId: item.bridgeSessionId } : {}),
     machineLabel: snapshot.platform + ' · ' + snapshot.name, remoteAt: snapshot.at,
     app: item.app, state: stale ? 'unconfirmed' : item.state, lastState: item.state, color: stale ? 'gray' : COLOR[item.state],
     since: item.since, activeAt: item.activeAt, chatTitle: item.chatTitle, projectName: item.projectName,
