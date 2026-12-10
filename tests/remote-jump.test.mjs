@@ -25,6 +25,7 @@ test('a remote click hands the exact Claude or Codex chat to the native handler 
     [remote('claude', bridge), claudeUrl, 'com.anthropic.claudefordesktop'],
     [remote('claude', thread, { bridgeSessionId: bridge }), claudeUrl, 'com.anthropic.claudefordesktop'],
     [remote('codex', thread, { app: false, machineName: 'not-a-codex-host-id' }), codexUrl, 'com.openai.codex'],
+    [remote('codex', thread, { codexHostId: 'remote-control:env_windows' }), codexUrl + '?hostId=remote-control%3Aenv_windows', 'com.openai.codex'],
   ]) {
     for (const platform of ['darwin', 'win32']) {
       const calls = [];

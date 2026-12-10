@@ -21,6 +21,7 @@ import { jumpTo } from './agents/jump.mjs';
 import { WorkbenchService } from './workbench/service.mjs';
 import { PeerMonitor } from './agents/peer-monitor.mjs';
 import { ClaudeDesktopSessions } from './agents/claude-desktop.mjs';
+import { CodexDesktopSessions } from './agents/codex-desktop.mjs';
 import { TaskRunner } from './workbench/runner.mjs';
 import { SummaryService } from './workbench/summary.mjs';
 
@@ -69,6 +70,7 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
   agents.suppressedSessions = () => runner.sessionIds();
   agents.remote = new PeerMonitor({ dataDir, localRows: now => agents.localRows(now, { peerOnly: true }) });
   agents.remote.start();
+  if (monitor) agents.codexDesktop = new CodexDesktopSessions(whale.config.codexHome);
   if (claudeDesktopAppData) agents.claudeDesktop = new ClaudeDesktopSessions(claudeDesktopAppData, dataDir);
   summary = new SummaryService({ dataDir, codexHome: whale.config.codexHome, dshHome: dshHome || path.join(os.homedir(), '.dsh'), agents, runner, settings: workbench.settings, chat: () => chatService() });
   const watcher = monitor ? new SessionMonitor(whale, { onSession: view => agents.codexSession(view) }) : null;

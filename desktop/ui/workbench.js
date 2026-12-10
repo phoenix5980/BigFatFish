@@ -61,9 +61,9 @@ import '/quota-presentation.js';
       done: '完成', failed: '失败', timeout: '超时', aborted: '中断' }[value] || value || '');
   }
   function stateText(row) {
-    if (row.state === 'unconfirmed') return row.remoteVia === 'claude-desktop' ? '上次' + STATE[row.lastState] : '待同步';
+    if (row.state === 'unconfirmed') return row.remoteVia && STATE[row.lastState] ? '上次' + STATE[row.lastState] : '待同步';
     const label = STATE[row.state] || row.state || '';
-    if (row.remoteVia === 'claude-desktop') return label;
+    if (row.remoteVia) return label;
     if ((row.state === 'running' || row.state === 'stuck') && Number.isFinite(row.since)) {
       const minutes = Math.max(0, Math.floor((Date.now() - row.since) / 60000));
       if (minutes >= 1) return label + ' ' + (minutes < 60 ? minutes + ' 分钟' : Math.floor(minutes / 60) + ' 小时');
@@ -520,7 +520,7 @@ import '/quota-presentation.js';
       grid.append(cell);
     };
     if (row.source === 'remote') {
-      add('上次同步', new Date(row.remoteAt).toLocaleString());
+      add(row.remoteVia === 'codex-desktop' ? '目录更新' : '上次同步', new Date(row.remoteAt).toLocaleString());
       if (row.state === 'unconfirmed') add('上次状态', STATE[row.lastState]);
     } else {
       add('上下文', row.tokens === null || row.tokens === undefined ? '未统计' : tokens(row.tokens) + (Number.isFinite(row.contextPercent) ? ' · ' + Math.round(row.contextPercent) + '%' : ''));

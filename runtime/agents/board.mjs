@@ -5,6 +5,7 @@ import { agentRow } from './row.mjs';
 import { SessionNames } from './session-names.mjs';
 import { ClaudeTitles } from './claude-titles.mjs';
 import { readClaudeBridgeIds } from './remote-links.mjs';
+import { mergeCodexRemoteRows } from './codex-desktop.mjs';
 
 // The task window's list: one row per open Claude Code or Codex session.
 //   green  running (breathing) or done
@@ -110,13 +111,14 @@ export class AgentBoard {
     const known = new Set([...local, ...paired].filter(row => row.tool === 'claude' && row.state !== 'unconfirmed').map(row => row.bridgeSessionId || row.sessionId));
     const extra = sidebar.filter(row => !known.has(row.sessionId));
     const fresh = new Set(extra.filter(row => row.state !== 'unconfirmed').map(row => row.sessionId));
-    return paired.filter(row => !(row.tool === 'claude' && row.state === 'unconfirmed' && fresh.has(row.bridgeSessionId || row.sessionId))).concat(extra.filter(row =>
+    const visible = paired.filter(row => !(row.tool === 'claude' && row.state === 'unconfirmed' && fresh.has(row.bridgeSessionId || row.sessionId))).concat(extra.filter(row =>
       row.state !== 'unconfirmed' || !paired.some(p => p.tool === 'claude' && (p.bridgeSessionId || p.sessionId) === row.sessionId)));
+    return mergeCodexRemoteRows(visible, this.codexDesktop?.rows(now) || []);
   }
 
   find(id) {
     const now = this.now();
-    if (String(id).startsWith('remote:')) return this.remoteRows(now).find(row => row.id === id) || null;
+    if (String(id).startsWith('remote:')) return this.remoteRows(now).find(row => row.id === id || row.catalogId === id) || null;
     try { const extra = this.extraRows().find(row => row.id === id); if (extra) return this.dispatchedRow(extra, now); } catch {}
     const view = this.codex.get(String(id).replace(/^codex:/, ''));
     if (String(id).startsWith('codex:') && view) return this.codexRow(view, now);

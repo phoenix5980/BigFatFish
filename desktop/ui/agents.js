@@ -93,14 +93,18 @@
     return Math.floor(minutes / 60) + ' 小时' + (minutes % 60 ? ' ' + minutes % 60 + ' 分钟' : '');
   }
   function stateText(row, now) {
-    if (row.state === 'unconfirmed') return row.remoteVia === 'claude-desktop' ? '上次' + STATE_TEXT[row.lastState] : '待同步';
+    if (row.state === 'unconfirmed') return row.remoteVia && STATE_TEXT[row.lastState] ? '上次' + STATE_TEXT[row.lastState] : '待同步';
     const label = STATE_TEXT[row.state] || '';
-    if (row.remoteVia === 'claude-desktop') return label;
+    if (row.remoteVia) return label;
     return ['running', 'stuck'].includes(row.state) && now - row.since >= 60000 ? label + ' ' + span(now - row.since) : label;
   }
   function stateSentence(row, now) {
-    if (row.state === 'unconfirmed') return '待同步，上次状态为' + STATE_TEXT[row.lastState];
+    if (row.state === 'unconfirmed') {
+      if (STATE_TEXT[row.lastState]) return '待同步，上次状态为' + STATE_TEXT[row.lastState];
+      return row.remoteVia === 'codex-desktop' ? 'Codex 已同步聊天，执行状态待同步' : '执行状态待同步';
+    }
     if (row.remoteVia === 'claude-desktop') return 'Claude 最近报告为' + STATE_TEXT[row.state];
+    if (row.remoteVia === 'codex-desktop') return 'Codex 最近报告为' + STATE_TEXT[row.state];
     const held = words(now - row.since);
     return {
       running: '处理中，已经 ' + held,
@@ -417,7 +421,10 @@
         bar.append(fill);
         usage.append(bar, element('span', '', '上下文 ' + Math.round(row.contextPercent) + '%'));
       }
-    } else usage.append(element('span', '', row.source === 'remote' ? '上次同步 ' + new Date(row.remoteAt).toLocaleString() : '这个会话的用量还没统计到'));
+    } else if (row.source === 'remote') {
+      const timeLabel = row.remoteVia === 'codex-desktop' ? '目录更新 ' : '上次同步 ';
+      usage.append(element('span', '', timeLabel + new Date(row.remoteAt).toLocaleString()));
+    } else usage.append(element('span', '', '这个会话的用量还没统计到'));
     const acts = element('div', 'agents-acts'), go = element('button', 'primary');
     go.type = 'button';
     const remote = row.source === 'remote';

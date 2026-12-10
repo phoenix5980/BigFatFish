@@ -36,6 +36,14 @@ Codex、Claude 和 Gemini 的周额度旁显示重置倒计时。剩余不超过
 
 ## 同时看 Mac 和 Windows
 
+### Codex 桌面端可见的远程聊天
+
+Mac 和 Windows 鲸鱼每 5 秒检查一次当前 Codex 账户在本机同步的远程聊天目录。过去 24 小时内更新或有活动的聊天出现在右栏，包括当前所选设备之外的远程主机。只要 Codex 已同步该聊天，就可以在两台鲸鱼配对前看到它。目录移除的聊天会随下一次读取退出。设备标签显示能识别的平台和主机标识末六位，匹配到配对快照时显示机器名。
+
+聊天标题和执行状态可能在不同时间到达。只有标题时显示「待同步」。Codex 报告状态后，小窗可显示「处理中」「要权限」「提问」或「空闲」等，满两分钟的报告标为「上次…」。悬停可查目录更新时间。配对主机也上报了同一聊天时，小窗合并为一行，优先显示有效的主机状态。
+
+点右栏的 Codex 聊天会将聊天 ID 和目录里的主机 ID 一起交给本机 ChatGPT/Codex。只有配对快照时，客户端用聊天 ID 在已连接设备中查找。接收端需要能在 Codex 中访问该聊天。[Codex 聊天链接](https://learn.chatgpt.com/docs/app/commands#deep-links)
+
 ### Claude 桌面端可见的远程会话
 
 点 Claude Remote 行会将该聊天的 `claude://claude.ai/code/<会话 ID>` 交给本机 Claude。来自配对电脑的 CLI 聊天会使用执行端 Claude Code 登记的 Remote Control ID。仅有 CLI 的本地 UUID 时，小窗会提示链接尚未同步。 [Claude 桌面链接](https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link) · [Remote Control](https://code.claude.com/docs/en/remote-control)
@@ -47,8 +55,6 @@ Codex、Claude 和 Gemini 的周额度旁显示重置倒计时。剩余不超过
 Claude 提供设备标识时，可用 `node scripts/peer-sessions.mjs claude-machines` 查看，再执行 `node scripts/peer-sessions.mjs name-claude-machine --machine <设备标识> --name "Windows PC"`。显示名称只保存在当前鲸鱼，通过设备标识匹配到该机器上的聊天。会话来源使用 Claude 桌面缓存的内部格式，版本变化可能影响识别。
 
 ### 两台鲸鱼配对
-
-点 Codex Remote 行会将 `codex://threads/<聊天 ID>` 交给本机 ChatGPT/Codex。接收端需已连接执行任务的设备，并能在 Codex 中看到该聊天。本机核对的 26.1201.41126 客户端会用聊天 ID 在已连接设备的聊天目录中查找归属。 [Codex 聊天链接](https://learn.chatgpt.com/docs/app/commands#deep-links)
 
 要直接收取执行主机上的 Codex 或 Claude hook 状态，两台机器各运行一份鲸鱼，通过双方可读写的专用目录交换加密快照。可用已有的私有同步目录或已挂载的文件共享，两端的目录路径可以不同。[Codex Remote](https://learn.chatgpt.com/docs/remote-connections) · [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control)
 
@@ -71,7 +77,7 @@ Claude 提供设备标识时，可用 `node scripts/peer-sessions.mjs claude-mac
 最急的排最上面：红、黄、处理中、完成、空闲。红和黄里等得最久的在前，其余最新的在前。
 
 - 完成 30 分钟后变成灰色的空闲，会话关掉前一直列着。点一行跳过去不会让它消失。
-- Claude Code 会话退出时（`SessionEnd`）这一行消失。Codex 和 DSH 不会告诉大肥鱼会话关了没有，所以它们的行 2 小时没有动静就不再显示。
+- 本机 Claude Code 会话退出时（`SessionEnd`）这一行消失。本机 Codex 和 DSH 的行在 2 小时没有动静后退出。Codex 桌面远程目录的保留窗口为 24 小时。
 - **左右滑动一行**把它移走，直到这个会话有新动静（发了新消息、回复完成、要权限……）。鼠标按住横着拖，或在触控板上两指横扫都可以；拖得不够远会弹回原位，也不算点击。只是时间过去（变成卡住、变成空闲）不算新动静。
 - 子代理不单独成行，它们的权限请求算在父会话上。
 
