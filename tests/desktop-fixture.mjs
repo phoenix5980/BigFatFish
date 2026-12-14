@@ -240,7 +240,7 @@ export async function verifyDesktop({ app, window, dispatcher, dataDir, errors, 
     ] });
     await pc.tick(); await dispatcher.agents.remote.tick();
     await until("document.querySelectorAll('.agents-row[data-id^=\"remote:\"]').length === 2", 'paired Windows rows did not render');
-    assert.match(await js("document.querySelector('.agents-row[data-id^=\"codex:\"] .agents-host').textContent"), /^本机 · /);
+    assert.equal(await js("document.querySelector('.agents-row[data-id^=\"codex:\"] .agents-host').textContent"), '本机');
     const displayed = await js(`[...document.querySelectorAll('.agents-row[data-id^="remote:"]')].map(r =>
       ['.agents-proj', '.agents-host', '.agents-state', '.agents-tok'].map(s => r.querySelector(s).textContent))`);
     assert.deepEqual(displayed, [['Windows Claude', 'Windows · Fixture-PC', '提问', ''], ['Windows Codex', 'Windows · Fixture-PC', '处理中', '']]);

@@ -1,5 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { remoteSessionUrl } from './remote-links.mjs';
+import { isClaudeBridgeId, isThreadUuid, remoteSessionUrl } from './remote-links.mjs';
 
 // Brings the user to a session: the Ghostty tab whose terminal sits in the
 // session's folder, or the thread in the Codex app. macOS asks once whether
@@ -71,6 +73,7 @@ const FOCUS_CS = [
   '  [DllImport("user32.dll")] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);',
   '  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);',
   '  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }',
+  '  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);',
   '  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int n);',
   '  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr h, bool alt);',
   '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
@@ -85,23 +88,46 @@ const FOCUS_CS = [
   '  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);',
   '  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);',
   '  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);',
-  '  public static IntPtr FindWindow(uint wanted) {',
-  '    IntPtr found = IntPtr.Zero; long best = 0;',
-  '    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == wanted) { var sb = new StringBuilder(512); GetWindowText(h, sb, sb.Capacity); var title = sb.ToString(); if (title.Length > 0 && !title.Contains("DDE Server") && !title.Contains("Default IME") && !title.Contains("MSCTFIME") && !title.Contains("GDI+")) { RECT r; GetWindowRect(h, out r); long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top); if (area > best) { best = area; found = h; } } } return true; }, IntPtr.Zero);',
+  '  public static IntPtr FindBestWindow(uint[] pids, string[] hints, out uint matchedPid) {',
+  '    IntPtr found = IntPtr.Zero; matchedPid = 0; int bestRank = -1; long bestArea = -1;',
+  '    var set = new System.Collections.Generic.HashSet<uint>(pids);',
+  '    EnumWindows((h, l) => {',
+  '      uint p; GetWindowThreadProcessId(h, out p);',
+  '      if (!set.Contains(p)) return true;',
+  '      var sb = new StringBuilder(512); GetWindowText(h, sb, sb.Capacity);',
+  '      var title = sb.ToString();',
+  '      if (title.Length == 0 || title.Contains("DDE Server") || title.Contains("Default IME") || title.Contains("MSCTFIME") || title.Contains("GDI+")) return true;',
+  '      RECT r; GetWindowRect(h, out r);',
+  '      long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);',
+  '      int rank = IsWindowVisible(h) ? 10 : 0;',
+  '      if (hints != null) {',
+  '        for (int i = 0; i < hints.Length; i++) {',
+  '          var hint = hints[i];',
+  '          if (!string.IsNullOrEmpty(hint) && title.IndexOf(hint, StringComparison.OrdinalIgnoreCase) >= 0) { rank += 1000 - i; break; }',
+  '        }',
+  '      }',
+  '      if (rank > bestRank || (rank == bestRank && area > bestArea)) { bestRank = rank; bestArea = area; found = h; matchedPid = p; }',
+  '      return true;',
+  '    }, IntPtr.Zero);',
   '    return found;',
   '  }',
+  '  public static IntPtr FindWindow(uint wanted) { uint m; return FindBestWindow(new uint[] { wanted }, null, out m); }',
   '}',
   '"@',
 ].join('\n');
-function focusPlan({ names, hide = [] }) {
+function focusPlan({ names, hints = [], hide = [] }) {
   const namesText = names.map(psQuote).join(',');
+  const hintsText = [...new Set(hints.map(v => String(v || '').trim()).filter(Boolean))].map(psQuote).join(',');
   const hideText = hide.map(psQuote).join(',');
   const script = [
     FOCUS_CS,
-    '$target = $null; $targetH = [IntPtr]::Zero',
-    'foreach ($name in @(' + namesText + ')) { foreach ($proc in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) { if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $target = $proc; $targetH = $proc.MainWindowHandle; break } }; if ($target) { break } }',
-    'if (-not $target) { foreach ($name in @(' + namesText + ')) { foreach ($proc in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) { $h = [WhaleFocus]::FindWindow([uint32]$proc.Id); if ($h -ne [IntPtr]::Zero) { $target = $proc; $targetH = $h; break } }; if ($target) { break } } }',
-    'if (-not $target) { Write-Output "none"; return }',
+    '$pids = New-Object System.Collections.Generic.List[uint32]',
+    'foreach ($name in @(' + namesText + ')) { foreach ($proc in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) { [void]$pids.Add([uint32]$proc.Id) } }',
+    'if ($pids.Count -eq 0) { Write-Output "none"; return }',
+    '[uint32]$targetPid = 0',
+    '$hintsArr = [string[]]@(' + hintsText + ')',
+    '$targetH = [WhaleFocus]::FindBestWindow($pids.ToArray(), $hintsArr, [ref]$targetPid)',
+    'if ($targetH -eq [IntPtr]::Zero) { Write-Output "none"; return }',
     'foreach ($name in @(' + hideText + ')) { foreach ($proc in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) { $h = $proc.MainWindowHandle; if ($h -eq [IntPtr]::Zero) { $h = [WhaleFocus]::FindWindow([uint32]$proc.Id) }; if ($h -ne [IntPtr]::Zero) { [void][WhaleFocus]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x13); [void][WhaleFocus]::ShowWindowAsync($h, 0); break } } }',
     '$fg = [WhaleFocus]::GetForegroundWindow(); [uint32]$fgPid = 0',
     '$fgThread = [WhaleFocus]::GetWindowThreadProcessId($fg, [ref]$fgPid); $cur = [WhaleFocus]::GetCurrentThreadId()',
@@ -123,12 +149,24 @@ function focusPlan({ names, hide = [] }) {
     '$pt = New-Object WhaleFocus+POINT; $pt.X = [WhaleFocus]::GetSystemMetrics(0) / 2; $pt.Y = [WhaleFocus]::GetSystemMetrics(1) / 2',
     '$top = [WhaleFocus]::WindowFromPoint($pt); [uint32]$topPid = 0',
     '[void][WhaleFocus]::GetWindowThreadProcessId($top, [ref]$topPid)',
-    'if ($fgAfter -eq $targetH -or $top -eq $targetH -or $topPid -eq $target.Id) { Write-Output "focused" } else { Write-Output "not-focused" }',
+    'if ($fgAfter -eq $targetH -or $top -eq $targetH -or $topPid -eq $targetPid) { Write-Output "focused" } else { Write-Output "not-focused" }',
   ].join('\n');
   return { kind: 'focus', command: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-NonInteractive', '-Command', script] };
 }
-function dshFocusPlan() { return focusPlan({ names: ['DeepSeek Harness'] }); }
-function codexFocusPlan() { return focusPlan({ names: ['ChatGPT', 'Codex'] }); }
+const rowHints = (row, extra = []) => [row?.projectName, row?.name, row?.chatTitle, ...extra].filter(Boolean);
+function startProcessPlan(kind, target, argList = []) {
+  const argsPart = argList.length ? ' -ArgumentList @(' + argList.map(psQuote).join(',') + ')' : '';
+  return { kind, command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command',
+    'Start-Process -ErrorAction Stop -FilePath ' + psQuote(target) + argsPart] };
+}
+function dshFocusPlan(row) { return focusPlan({ names: ['DeepSeek Harness'], hints: rowHints(row) }); }
+function codexFocusPlan(row) { return focusPlan({ names: ['Codex', 'ChatGPT', 'WindowsTerminal', 'Code'], hints: rowHints(row, ['Codex']) }); }
+function claudeFocusPlan(row) { return focusPlan({ names: ['claude', 'WindowsTerminal', 'Code', 'wezterm-gui', 'alacritty', 'pwsh', 'powershell'], hints: rowHints(row, ['Claude']) }); }
+function antigravityFocusPlan(row) { return focusPlan({ names: ['Antigravity'], hints: rowHints(row) }); }
+function antigravityExe() {
+  const candidate = process.env.LOCALAPPDATA ? path.win32.join(process.env.LOCALAPPDATA, 'Programs', 'antigravity', 'Antigravity.exe') : '';
+  return candidate && fs.existsSync(candidate) ? candidate : '';
+}
 
 export function jumpPlan(row, platform = process.platform) {
   if (!row) return null;
@@ -179,7 +217,7 @@ export async function jumpTo(row, { run = runFile, platform = process.platform }
     }
   }
   if (platform === 'win32' && row?.tool === 'dsh') {
-    const focus = dshFocusPlan();
+    const focus = dshFocusPlan(row);
     try {
       const output = String(await run(focus.command, focus.args, { timeout: 10000 })).trim();
       if (output === 'focused') {
@@ -193,12 +231,57 @@ export async function jumpTo(row, { run = runFile, platform = process.platform }
     // report it and leave DSH alone.
     return { ok: false, error: '没能切到 DSH 窗口：请确认 DSH 还开着，并让工作台保持在前台' };
   }
-  if (platform === 'win32' && row?.tool === 'codex') {
-    // App-level switch only: current Codex pages live in the ChatGPT window.
-    // Do not interpret codex:// or open a new terminal; that is a different
-    // semantic and is not reliable on this install.
+  if (platform === 'win32' && row?.tool === 'antigravity') {
     try {
-      const focus = codexFocusPlan();
+      const focus = antigravityFocusPlan(row);
+      const output = String(await run(focus.command, focus.args, { timeout: 10000 })).trim();
+      if (output === 'focused') return { ok: true, target: 'antigravity' };
+    } catch {}
+    if (row.cwd) {
+      const exe = antigravityExe();
+      if (exe) {
+        try {
+          const open = startProcessPlan('antigravity', exe, [row.cwd]);
+          await run(open.command, open.args, { timeout: 10000 });
+          return { ok: true, target: 'antigravity' };
+        } catch {}
+      }
+    }
+    return { ok: false, error: '没能切到 Antigravity 窗口：请确认 Antigravity 正在运行' };
+  }
+  if (platform === 'darwin' && row?.tool === 'antigravity') {
+    try {
+      await run('open', row.cwd ? ['-a', 'Antigravity', row.cwd] : ['-a', 'Antigravity'], { timeout: 10000 });
+      return { ok: true, target: 'antigravity' };
+    } catch { return { ok: false, error: '没能打开 Antigravity' }; }
+  }
+  if (platform === 'win32' && row?.tool === 'claude') {
+    const bridgeId = isClaudeBridgeId(row.bridgeSessionId) ? row.bridgeSessionId : isClaudeBridgeId(row.sessionId) ? row.sessionId : '';
+    if (bridgeId) {
+      try {
+        const open = startProcessPlan('claude', 'claude://claude.ai/code/' + bridgeId);
+        await run(open.command, open.args, { timeout: 10000 });
+        return { ok: true, target: 'claude' };
+      } catch {}
+    }
+    try {
+      const focus = claudeFocusPlan(row);
+      const output = String(await run(focus.command, focus.args, { timeout: 10000 })).trim();
+      if (output === 'focused') return { ok: true, target: 'claude' };
+    } catch {}
+    return { ok: false, error: '没能切到 Claude 窗口：请确认 Claude 或终端窗口正在运行' };
+  }
+  if (platform === 'win32' && row?.tool === 'codex') {
+    const thread = isThreadUuid(row.sessionId) ? row.sessionId : '';
+    if (thread) {
+      try {
+        const open = startProcessPlan('codex-app', 'codex://threads/' + encodeURIComponent(thread));
+        await run(open.command, open.args, { timeout: 10000 });
+        return { ok: true, target: 'codex-app' };
+      } catch {}
+    }
+    try {
+      const focus = codexFocusPlan(row);
       const output = String(await run(focus.command, focus.args, { timeout: 10000 })).trim();
       if (output === 'focused') return { ok: true, target: 'codex-app', message: '已切到 Codex 窗口' };
     } catch {}

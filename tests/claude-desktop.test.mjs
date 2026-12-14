@@ -91,10 +91,12 @@ test('Remote Control rows follow account, device, identity and Claude timestamps
     { ...session, id: 'session_offline', connection_status: 'disconnected' }, { ...session, lifecycle_status: 'archived', id: 'session_archived' }];
   const source = cache(query(rows)), actual = claudeSidebarRows(source);
   assert.deepEqual(actual.map(r => r.state), ['done', 'waiting']);
+  assert.equal(actual[0].machineLabel, 'Claude Remote');
   assert.notEqual(actual[0].id, actual[1].id, 'identical titles belong to separate sessions');
   const named = claudeSidebarRows(source, { [actual[0].desktopMachineKey]: 'Windows PC' });
   assert.ok(named.every(r => r.machineLabel === 'Windows PC' && r.remoteAt === at));
   assert.deepEqual(claudeSidebarRows(source, {}, 'test-pc'), []);
+  assert.deepEqual(claudeSidebarRows(source, {}, ['hex-machine-id', 'test-pc']), []);
   assert.deepEqual(claudeSidebarRows(cache(query(rows), { queryKey: ['current_account', 'new-account'], state: { data: {} } })), []);
   assert.deepEqual(claudeSidebarRows(cache(query(rows), query(rows, 'another-org'))), []);
   const untitled = { ...session, title: '', session_context: { model: 'Opus', sources: [{ type: 'git_repository', url: 'https://example.org/org/project.git' }] } };

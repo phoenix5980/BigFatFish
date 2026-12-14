@@ -36,7 +36,8 @@ function projectName(s) {
 }
 // Use the sidebar list only. Each page's query timestamp is the time Claude
 // observed the statuses. Reading the same cached value again is not a heartbeat.
-export function claudeSidebarRows(cache, names = {}, localMachineId = '') {
+export function claudeSidebarRows(cache, names = {}, localMachineIds = '') {
+  const localIds = new Set((Array.isArray(localMachineIds) || localMachineIds instanceof Set ? [...localMachineIds] : [localMachineIds]).filter(Boolean));
   const queries = cache?.clientState?.queries;
   if (!Array.isArray(queries)) return [];
   const lists = queries.filter(q => q?.queryKey?.[0] === 'sessions_api_list_sessions' && q.queryKey[1]?.orgUuid &&
@@ -57,7 +58,7 @@ export function claudeSidebarRows(cache, names = {}, localMachineId = '') {
           ['archived', 'deleted'].includes(s.lifecycle_status) || rows.has(s.id)) continue;
       const tag = Array.isArray(s.tags) && s.tags.find(t => typeof t === 'string' && /^machine-id:[\w-]{1,128}$/.test(t));
       const machine = tag ? tag.slice('machine-id:'.length) : '';
-      if (machine && machine === localMachineId) continue; // The local hooks own this device's rows.
+      if (machine && localIds.has(machine)) continue; // The local hooks own this device's rows.
       const key = machine ? machineKey(org, machine) : '';
       const name = label(names?.[key]), state = taskState(s), title = label(s.title);
       const time = Date.parse(s.updated_at);
@@ -65,7 +66,7 @@ export function claudeSidebarRows(cache, names = {}, localMachineId = '') {
       rows.set(s.id, {
         id: 'remote:claude-desktop:' + machineKey(org, s.id), sessionId: s.id,
         source: 'remote', remoteVia: 'claude-desktop', desktopMachineKey: key, tool: 'claude',
-        machineName: name, machineLabel: name || 'Claude Remote Control', remoteAt: observed,
+        machineName: name, machineLabel: name || 'Claude Remote', remoteAt: observed,
         chatTitle: title, projectName: projectName(s), modelLabel: label(s.session_context?.model) || 'Claude',
         state, lastState: state, color: COLOR[state] || (state === 'waiting' ? 'yellow' : 'gray'),
         since: activeAt, activeAt, key: [state, activeAt, title].join(':'), tokens: null, contextPercent: null,
@@ -110,20 +111,21 @@ export class ClaudeDesktopSessions {
 if (!isMainThread && workerData?.appData && parentPort) {
   const { appData, dataDir } = workerData;
   const cliFile = path.join(process.env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json');
-  let stamp = '', aliasStamp = '', lastFolder = '', cliStamp, machine = '';
+  let stamp = '', aliasStamp = '', lastFolder = '', cliStamp, machines = [];
   function poll() {
     try {
       const folder = locate(appData), aliases = readJson(namesFile(dataDir), {});
       try {
         const stat = fs.statSync(cliFile, { throwIfNoEntry: false });
         if (stat?.mtimeMs !== cliStamp) {
-          machine = stat?.isFile() && stat.size <= 16 * 1024 * 1024 ? label(readJson(cliFile, {}).machineID) : '';
+          const cli = stat?.isFile() && stat.size <= 16 * 1024 * 1024 ? readJson(cliFile, {}) : {};
+          machines = [...new Set([label(cli.machineID), label(cli.remoteControlMachineId)].filter(Boolean))];
           cliStamp = stat?.mtimeMs;
         }
-      } catch { machine = ''; cliStamp = undefined; }
-      const names = JSON.stringify([aliases, machine]);
+      } catch { machines = []; cliStamp = undefined; }
+      const names = JSON.stringify([aliases, machines]);
       const result = readClaudeCache(folder, names === aliasStamp && folder === lastFolder ? stamp : '');
-      if ('cache' in result) parentPort.postMessage(claudeSidebarRows(result.cache, aliases, machine));
+      if ('cache' in result) parentPort.postMessage(claudeSidebarRows(result.cache, aliases, machines));
       stamp = result.signature; aliasStamp = names; lastFolder = folder;
     } catch {
       if (stamp) parentPort.postMessage([]);

@@ -18,7 +18,14 @@ export function claudeExecutable({ platform = process.platform, home = os.homedi
   const dirs = [paths.join(home, '.local', 'bin'), ...(env.PATH || env.Path || '').split(paths.delimiter)];
   if (platform === 'darwin') dirs.push('/opt/homebrew/bin', '/usr/local/bin');
   if (win && env.LOCALAPPDATA) dirs.push(paths.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'));
-  return dirs.filter(dir => paths.isAbsolute(dir)).map(dir => paths.join(dir, name)).find(exists);
+  if (win && env.APPDATA) dirs.push(paths.join(env.APPDATA, 'npm'));
+  const candidates = [];
+  for (const dir of dirs) {
+    if (!paths.isAbsolute(dir)) continue;
+    candidates.push(paths.join(dir, name));
+    if (win) candidates.push(paths.join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', name));
+  }
+  return candidates.find(exists);
 }
 
 // /usage writes an account-bound, timestamped numerical report. Its terminal

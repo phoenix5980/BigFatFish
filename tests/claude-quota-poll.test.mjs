@@ -48,6 +48,8 @@ test('Claude CLI discovery handles a desktop PATH and native Windows directories
   assert.equal(claudeExecutable({ platform: 'win32', home: winHome, env: {}, exists: file => file === native }), native);
   const fromPath = path.win32.join('D:/My Tools', 'claude.exe');
   assert.equal(claudeExecutable({ platform: 'win32', home: winHome, env: { Path: ';relative;D:/My Tools' }, exists: file => file === fromPath }), fromPath);
+  const npmBin = path.win32.join('C:/Users/Test User/AppData/Roaming/npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+  assert.equal(claudeExecutable({ platform: 'win32', home: winHome, env: { APPDATA: 'C:/Users/Test User/AppData/Roaming' }, exists: file => file === npmBin }), npmBin);
   assert.equal(claudeExecutable({ platform: 'darwin', home: '/Users/test', env: { PATH: '.' }, exists: f => f === '/opt/homebrew/bin/claude' }), '/opt/homebrew/bin/claude');
   assert.equal(claudeExecutable({ platform: 'darwin', home: '/Users/test', env: { PATH: '.' }, exists: f => f === 'claude' }), undefined);
 });

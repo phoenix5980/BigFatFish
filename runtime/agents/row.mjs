@@ -18,7 +18,7 @@ export function agentRow({ contextPercent = null, projectDir = '', ...fields }) 
   const cwd = typeof fields.cwd === 'string' ? fields.cwd : '';
   const place = HOME && (cwd === HOME || cwd.startsWith(HOME + path.sep)) ? '~' + cwd.slice(HOME.length) : cwd;
   const name = folderName(cwd);
-  return { machineName: MACHINE_NAME, machineLabel: '本机 · ' + MACHINE_NAME, ...fields, name, chatTitle: fields.source === 'dispatched' ? '' : fields.title || '',
+  return { machineName: MACHINE_NAME, machineLabel: '本机', ...fields, name, chatTitle: fields.source === 'dispatched' ? '' : fields.title || '',
     projectName: fields.projectName || fields.workspace || folderName(projectDir) || name,
     modelLabel: fields.modelLabel || TOOL[fields.tool] || fields.tool, place, color: COLOR[fields.state],
     contextPercent: percent === null ? null : Math.min(100, Math.round(percent * 10) / 10) };

@@ -18,6 +18,7 @@ import { modelLabel, recordAntigravity } from './agents/antigravity.mjs';
 import { claudeIntegrationStatus, configureClaudeStatusline } from './claude-integration.mjs';
 import { AgentBoard } from './agents/board.mjs';
 import { jumpTo } from './agents/jump.mjs';
+import { readClaudeBridgeIds } from './agents/remote-links.mjs';
 import { WorkbenchService } from './workbench/service.mjs';
 import { PeerMonitor } from './agents/peer-monitor.mjs';
 import { ClaudeDesktopSessions } from './agents/claude-desktop.mjs';
@@ -209,9 +210,11 @@ export function createDispatcher({ dataDir = DATA_HOME, claudeHome = CLAUDE_HOME
         const id = parsed()?.id, row = typeof id === 'string' ? agents.find(id) : null;
         if (!row) return jsonResult(404, { ok: false, error: '这个会话已经不在了' });
         if (agentRoute[1] === 'hide') return jsonResult(200, { ok: agents.hide(id) });
-        if (row.tool === 'antigravity') return jsonResult(200, { ok: !!onOpenWorkbench(row.id), target: 'workbench' });
+        const targetRow = row.source !== 'remote' && row.tool === 'claude' && !row.bridgeSessionId
+          ? { ...row, bridgeSessionId: readClaudeBridgeIds(claudeHome).get(row.sessionId) || '' }
+          : row;
         try {
-          const result = await agentJump(row);
+          const result = await agentJump(targetRow);
           return jsonResult(result.ok ? 200 : 400, result);
         } catch (error) {
           return jsonResult(500, { ok: false, error: error?.message || '跳转失败' });

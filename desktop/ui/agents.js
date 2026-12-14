@@ -429,7 +429,7 @@
     go.type = 'button';
     const remote = row.source === 'remote';
     const goLabel = remote ? (row.tool === 'claude' ? '打开 Claude 会话' : '打开 Codex 会话')
-      : row.tool === 'antigravity' ? '查看工作台' : row.app ? '打开 Codex' : '跳过去';
+      : row.tool === 'antigravity' ? '打开 Antigravity' : row.app ? '打开 Codex' : '跳过去';
     go.append(icon('jump'), document.createTextNode(goLabel));
     go.addEventListener('click', () => jump(row.id));
     acts.append(go);

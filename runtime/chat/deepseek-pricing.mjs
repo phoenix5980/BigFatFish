@@ -1,5 +1,5 @@
 export const PRICE_VERSION = 'deepseek-flash-2026-09-27';
-const FLASH_MODELS = new Set(['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']);
+const FLASH_MODELS = new Set(['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4.1-flash', 'deepseek-v4-flash-vision-exp']);
 const RATES = { CNY: { hit: 0.04, miss: 2, output: 8 }, USD: { hit: 0.006, miss: 0.3, output: 1.2 } };
 const HOLIDAYS_2026 = [['01-01', '01-03'], ['02-15', '02-23'], ['04-04', '04-06'], ['05-01', '05-05'], ['06-19', '06-21'], ['09-25', '09-27'], ['10-01', '10-07']];
 const tokenCount = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
